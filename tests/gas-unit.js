@@ -151,4 +151,40 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.from('fake-jpeg-bytes-' + 'x'.rep
   assert.deepStrictEqual(Q.sheet().data.slice(1).map(x => x[0]), ['b1', 'b2']);
   assert.deepStrictEqual(Q.sheets.LuuTru_2025.data.slice(1).map(x => x[0]), ['a1', 'a2', 'a3', 'a4', 'a5']);
 }
+/* ================= Phiên 3: từ khoá riêng (trang TuKhoa) ================= */
+{
+  const W = makeEnv(); let r = W.post({ action: 'setPin', pin: '333333' }); const tw = r.token;
+  r = W.post({ action: 'status' }); assert.strictEqual(r.version, 3);
+  r = W.post({ action: 'list', token: tw }); assert(r.ok); assert.deepStrictEqual(r.words, [], 'chưa có trang TuKhoa');
+  assert(!W.sheets.TuKhoa, 'chỉ tạo trang khi có từ khoá');
+  r = W.post({ action: 'saveWords', token: tw, words: [
+    { k: 'lò hơi', f: 'area', v: 'Khu lò hơi' }, { k: 'anh Tuấn', f: 'by', v: 'Phó giám đốc' }, { k: 'PCCC', f: 'cat', v: 'khac' },
+    { k: 'camera', f: 'cat', v: 'dien' }, { k: '', f: 'area', v: 'x' }, { k: 'x', f: 'sai', v: 'y' }, { k: '=cmd', f: 'area', v: '+bad' }
+  ] });
+  assert(r.ok, JSON.stringify(r)); assert.strictEqual(r.words.length, 5, 'bỏ dòng thiếu từ khoá / sai trường');
+  const tk = W.sheets.TuKhoa.data;
+  console.log('TuKhoa:', JSON.stringify(tk));
+  assert.deepStrictEqual(tk[0], ['Từ khoá', 'Áp vào', 'Ghi thành']);
+  assert.deepStrictEqual(tk[1], ['lò hơi', 'Khu vực', 'Khu lò hơi']);
+  assert.deepStrictEqual(tk[3], ['PCCC', 'Loại việc', 'Khác']);
+  assert.deepStrictEqual(tk[4], ['camera', 'Loại việc', 'Điện']);
+  assert.deepStrictEqual(tk[5], ["'=cmd", 'Khu vực', "'+bad"], 'chặn công thức');
+  // sửa tay trong Sheet: chữ thường, tên loại việc tiếng Việt
+  tk[6] = ['máy chấm công', 'loại việc', 'giấy tờ, mua sắm']; tk[7] = ['kho B', 'Khu vực / thiết bị', 'Kho bao bì']; tk[8] = ['', '', ''];
+  r = W.post({ action: 'list', token: tw });
+  console.log('words:', JSON.stringify(r.words));
+  assert.strictEqual(r.words.length, 7);
+  assert.deepStrictEqual(r.words[3], { k: 'camera', f: 'cat', v: 'dien' });
+  assert.deepStrictEqual(r.words[4], { k: '=cmd', f: 'area', v: '+bad' });
+  assert.deepStrictEqual(r.words[5], { k: 'máy chấm công', f: 'cat', v: 'giay' });
+  assert.deepStrictEqual(r.words[6], { k: 'kho B', f: 'area', v: 'Kho bao bì' });
+  // ghi đè: danh sách ngắn hơn thì xoá dòng thừa
+  r = W.post({ action: 'saveWords', token: tw, words: [{ k: 'lò hơi', f: 'area', v: 'Khu lò hơi' }] }); assert(r.ok);
+  assert.strictEqual(W.sheets.TuKhoa.getLastRow(), 2);
+  r = W.post({ action: 'saveWords', token: tw, words: [] }); assert(r.ok); assert.strictEqual(W.sheets.TuKhoa.getLastRow(), 1);
+  r = W.post({ action: 'saveWords', token: tw, words: 'x' }); assert(!r.ok && r.bad);
+  r = W.post({ action: 'saveWords', token: 'x', words: [] }); assert(r.auth);
+  // trang Viec không bị đụng tới
+  assert.strictEqual(W.sheet().data[0].length, 15);
+}
 console.log('ALL GAS TESTS PASSED');

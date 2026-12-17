@@ -1,14 +1,14 @@
 // Chạy thử toàn bộ app trên khung iPhone, nối với Code.gs giả lập.
 // Chạy: node tests/e2e.js  (cần playwright + chromium). Ảnh chụp lưu ở tests/shots/
 const { chromium, devices } = require('playwright');
-const http = require('http'), fs = require('fs'), path = require('path');
+const http = require('http'), fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const { makeEnv } = require('./gasmock');
 const assert = require('assert');
 
 const ROOT = path.join(__dirname, '..'), OUT = path.join(__dirname, 'shots');
 fs.mkdirSync(OUT, { recursive: true });
 const API = 'https://script.google.com/macros/s/AKfyTEST_123/exec';
-const E = makeEnv();
+let E = makeEnv();
 let offline = false, calls = [];
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -359,6 +359,115 @@ const YEAR = +today.slice(0, 4);
   await ctx.setOffline(false); offline = false;
   await page.click('[data-tab=viec]');
 
+  /* ================= Phiên 3 ================= */
+  // 20. hiểu câu gõ: so khớp có dấu, đoán khu vực, người giao, hạn (ngày giả định: thứ năm 17/12/2026)
+  const P3 = await page.evaluate(() => {
+    const real = SoViecTest.today(); SoViecTest.today('2026-12-17');
+    const S = {
+      a: 'Làm việc với nhà thầu về tiến độ đến thứ 6', b: 'Lãnh đạo nhắc kiểm tra lại hồ sơ PCCC', c: 'Mua vật tư cho mùa mưa',
+      d: 'anh Hùng giao sửa cửa cuốn kho nguyên liệu trước 20/12', e: 'chị Lan nhờ thay ổ cắm phòng kế toán',
+      f: 'Thay bóng đèn hành lang tầng 2 cuối tuần', g: 'Kiểm tra tủ điện DB-02 xưởng 2 thứ 5 tuần sau', h: 'Bảo dưỡng máy phát điện cuối tháng',
+      i: 'Nộp hồ sơ kiểm định thang máy ngày 28', j: 'Đi tuần thấy chập dây điện kho lạnh, xử lý ngay', k: 'Vệ sinh điều hòa văn phòng khi rảnh',
+      l: 'pgđ yêu cầu lập dự toán cải tạo trạm bơm', m: 'Tháo giàn giáo sân sau ngày 5/1/2027', n: 'cn báo mất nước nhà ăn',
+      o: 'Gặp nhà thầu sửa mái tôn xưởng in', p: 'thay den kho mai gap quan doc giao', q: 'Kiểm tra bình phòng cháy chữa cháy'
+    };
+    const out = {};
+    for (const k in S) { const p = SoViecTest.parse(S[k]); out[k] = { ...p, cat: SoViecTest.detect(S[k], p.area) }; }
+    SoViecTest.today(real);
+    return out;
+  });
+  console.log('parse P3:', JSON.stringify(P3));
+  const eq = (k, o) => { for (const f in o) assert.strictEqual(P3[k][f], o[f], k + '.' + f + ': ' + JSON.stringify(P3[k])); };
+  eq('a', { cat: 'khac', due: '2026-12-18' });                       // “đến” không còn thành “đèn”, “với” không thành “vòi”
+  eq('b', { cat: 'giay' });                                          // “lãnh đạo” không thành “lạnh”
+  eq('c', { cat: 'giay' });
+  eq('d', { by: 'Anh Hùng', area: 'Kho nguyên liệu', due: '2026-12-20' });
+  eq('e', { by: 'Chị Lan', area: 'Phòng kế toán', cat: 'dien' });
+  eq('f', { area: 'Hành lang tầng 2', due: '2026-12-19', cat: 'den' });
+  eq('g', { area: 'Tủ điện DB-02', due: '2026-12-24', cat: 'dien' });
+  eq('h', { due: '2026-12-31', cat: 'may' });
+  eq('i', { due: '2026-12-28', cat: 'giay' });
+  eq('j', { by: 'Tự phát hiện', area: 'Kho lạnh', pri: 'gap', cat: 'dien' });
+  eq('k', { pri: 'thap', area: 'Văn phòng', cat: 'hvac' });
+  eq('l', { by: 'Phó giám đốc', area: 'Trạm bơm' });
+  eq('m', { due: '2027-01-05', area: 'Sân' });
+  eq('n', { due: undefined, cat: 'nuoc', area: 'Nhà ăn' });           // “cn” (công nhân) không thành chủ nhật
+  eq('o', { due: undefined, area: 'Xưởng in' });                      // “mái” không thành “mai”
+  eq('p', { due: '2026-12-18', pri: 'gap', by: 'Quản đốc xưởng', cat: 'den' });   // gõ không dấu vẫn hiểu
+  eq('q', { area: undefined });                                      // “phòng cháy” không phải khu vực
+
+  // 21. từ khoá riêng: thêm trong Cài đặt → trang TuKhoa → dùng khi ghi việc
+  await page.click('#gbtn'); await page.waitForSelector('#st-kw');
+  await page.$eval('#st-kw', el => el.scrollIntoView({ block: 'start' }));
+  await page.click('#kw-add'); assert(/Ghi từ khoá/.test(await page.textContent('#kw-err')));
+  await page.fill('#kw-k', 'lò hơi'); await page.click('[data-kwf=area]'); await page.fill('#kw-v', 'Khu lò hơi'); await page.click('#kw-add');
+  await page.waitForSelector('#toast:has-text("Đã thêm từ khoá")');
+  await page.fill('#kw-k', 'camera'); await page.click('[data-kwf=cat]'); await page.click('[data-kwc=dien]'); await page.click('#kw-add');
+  await page.fill('#kw-k', 'anh Tuấn'); await page.click('[data-kwf=by]'); await page.fill('#kw-v', 'Phó giám đốc'); await page.keyboard.press('Enter');
+  await page.fill('#kw-k', 'PCCC'); await page.click('[data-kwf=cat]'); await page.click('[data-kwc=khac]'); await page.click('#kw-add');
+  assert.strictEqual(await page.$$eval('.kwl li', l => l.length), 4);
+  await page.$eval('#st-kw', el => el.scrollIntoView({ block: 'start' }));
+  await shot('20-tu-khoa-rieng');
+  await sleep(1200);
+  console.log('TuKhoa sheet:', JSON.stringify(E.sheets.TuKhoa.data));
+  assert.deepStrictEqual(E.sheets.TuKhoa.data.slice(1, 5), [['lò hơi', 'Khu vực', 'Khu lò hơi'], ['camera', 'Loại việc', 'Điện'], ['anh Tuấn', 'Người giao', 'Phó giám đốc'], ['PCCC', 'Loại việc', 'Khác']]);
+  // xoá rồi hoàn tác
+  await page.click('[data-kwdel="3"]'); await page.waitForSelector('#toast:has-text("Đã xoá từ khoá")');
+  assert.strictEqual(await page.$$eval('.kwl li', l => l.length), 3);
+  await page.click('#toast button'); await sleep(1000);
+  assert.strictEqual(await page.$$eval('.kwl li', l => l.length), 4);
+  assert.strictEqual(E.sheets.TuKhoa.getLastRow(), 5);
+  await page.click('#st-x');
+  await addTask('anh Tuấn nhắc thay camera lò hơi mai', {
+    check: async () => { const s = await page.textContent('#sum'); console.log('sum kw:', s); assert(/Phó giám đốc/.test(s) && /Khu lò hơi/.test(s) && /Điện/.test(s) && /Hạn mai/.test(s)); await shot('21-ghi-viec-tu-khoa'); }
+  });
+  await sleep(1200);
+  const rkw = rows().find(r => /camera lò hơi/.test(r[1]));
+  assert.deepStrictEqual([rkw[2], rkw[3], rkw[4]], ['Phó giám đốc', 'Khu lò hơi', 'Điện']);
+  // sửa thẳng trong Sheet → mở lại app thì thấy
+  E.sheets.TuKhoa.data[5] = ['xưởng B', 'Khu vực', 'Xưởng bao bì'];
+  await page.reload(); await page.waitForSelector('#gate', { state: 'hidden' }); await sleep(800);
+  await page.click('#gbtn'); await page.waitForSelector('#st-kw');
+  assert(/Xưởng bao bì/.test(await page.textContent('#st-kw')), 'từ khoá sửa trong Sheet hiện trong app');
+  await page.click('#st-x');
+
+  // 22. xuất Excel báo cáo tháng (và tuần)
+  await page.click('[data-tab=bc]'); await page.click('[data-mode=month]');
+  await page.waitForFunction(() => !document.querySelector('#rp .hint'));
+  await page.$eval('#xlsx', el => el.scrollIntoView({ block: 'center' }));
+  await shot('22-xuat-excel');
+  const xl = async fn => { const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#xlsx')]); const p = path.join(OUT, dl.suggestedFilename()); await dl.saveAs(p); return p; };
+  const xm = await xl();
+  console.log('xlsx:', path.basename(xm), fs.statSync(xm).size + ' B');
+  assert(/^So-viec_bao-cao-thang_\d{4}-\d{2}\.xlsx$/.test(path.basename(xm)));
+  const nDone = +(await page.textContent('.rhero .big b'));
+  const nTon = await page.$$eval('#rp h3', hs => +hs.find(h => /^Việc còn tồn/.test(h.textContent)).textContent.split('·')[1]);
+  const py = `
+import sys, json, openpyxl
+wb = openpyxl.load_workbook(sys.argv[1])
+o = {'names': wb.sheetnames}
+s = wb['Tóm tắt']; o['title'] = s['A1'].value; o['story'] = s['A5'].value
+o['kpi'] = {s.cell(r, 1).value: s.cell(r, 2).value for r in range(8, 13)}
+x = wb['Việc đã xong']; o['xh'] = [c.value for c in x[1]]; o['xn'] = x.max_row - 1
+o['xd'] = x['B2'].number_format if x.max_row > 1 else ''; o['xdv'] = str(x['B2'].value) if x.max_row > 1 else ''
+t = wb['Việc còn tồn']; o['th'] = [c.value for c in t[1]]; o['tn'] = t.max_row - 1
+o['rows'] = [[str(c.value) if c.value is not None else '' for c in r] for r in t.iter_rows(min_row=2)]
+print(json.dumps(o, ensure_ascii=False))`;
+  const X = JSON.parse(execFileSync('python3', ['-c', py, xm], { encoding: 'utf8' }));
+  console.log('xlsx check:', JSON.stringify({ names: X.names, title: X.title, kpi: X.kpi, xn: X.xn, tn: X.tn, xd: X.xd }));
+  assert.deepStrictEqual(X.names, ['Tóm tắt', 'Việc đã xong', 'Việc còn tồn']);
+  assert(/^BÁO CÁO CÔNG VIỆC THÁNG \d+\/\d{4}$/.test(X.title));
+  assert.strictEqual(X.kpi['Đã xong'], nDone); assert.strictEqual(X.xn, nDone);
+  assert.strictEqual(X.kpi['Còn tồn'], nTon); assert.strictEqual(X.tn, nTon);
+  assert.strictEqual(X.th[1], 'Nội dung'); assert(X.story && X.story.length > 10);
+  if (nDone) { assert.strictEqual(X.xd, 'dd/mm/yyyy'); assert(/^\d{4}-\d{2}-\d{2}/.test(X.xdv), 'ngày là ngày thật trong Excel'); }
+  assert(X.rows.some(r => /camera lò hơi/.test(r[1]) && r[2] === 'Điện' && r[3] === 'Phó giám đốc'));
+  await page.click('[data-mode=week]');
+  const xw = await xl();
+  assert(/^So-viec_bao-cao-tuan_\d{4}-\d{2}-\d{2}\.xlsx$/.test(path.basename(xw)));
+  execFileSync('python3', ['-c', 'import sys,openpyxl; openpyxl.load_workbook(sys.argv[1])', xw]);
+  await page.click('[data-tab=viec]');
+
   // 13. giao diện tối
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('11-toi');
@@ -368,6 +477,30 @@ const YEAR = +today.slice(0, 4);
   await shot('19-toi-anh');
   await page.click('#sh-x');
   await page.emulateMedia({ colorScheme: 'light' });
+
+  // 23. iPhone đã lên app 3.0 nhưng Apps Script còn bản Phiên 2: việc vẫn gửi được, từ khoá chờ đến khi cập nhật Code.gs
+  const OLD = path.join(OUT, 'Code-phien2.gs');
+  fs.writeFileSync(OLD, execFileSync('git', ['show', '502a86a:apps-script/Code.gs'], { cwd: ROOT, encoding: 'utf8' }));
+  process.env.CODE_GS = OLD; E = makeEnv(); delete process.env.CODE_GS;
+  await page.evaluate(() => { localStorage.clear(); });
+  await page.evaluate(() => new Promise(ok => { const r = indexedDB.deleteDatabase('soviec'); r.onsuccess = r.onerror = r.onblocked = () => ok(); }));
+  await page.reload(); await page.waitForSelector('#g-in'); await page.fill('#g-in', API); await page.click('#g-go');
+  await page.waitForSelector('text=Tạo PIN 6 số'); await pinPress('112233'); await page.waitForSelector('text=Nhập lại PIN'); await pinPress('112233');
+  await page.waitForSelector('#gate', { state: 'hidden' });
+  await page.click('#gbtn'); await page.waitForSelector('#st-kw');
+  await page.fill('#kw-k', 'lò hơi'); await page.click('[data-kwf=area]'); await page.fill('#kw-v', 'Khu lò hơi'); await page.click('#kw-add');
+  await page.click('#st-x');
+  await addTask('Kiểm tra van an toàn lò hơi hôm nay');
+  await sleep(1500);
+  const ro = rows().find(r => /van an toàn/.test(r[1]));
+  assert(ro && ro[3] === 'Khu lò hơi', 'việc vẫn lên Sheet với Code.gs cũ');
+  const st23 = await page.textContent('#sync'); console.log('old Code.gs:', st23);
+  assert(/Còn 1 thay đổi/.test(st23) && /saveWords/.test(st23));
+  // cập nhật Code.gs (giữ nguyên dữ liệu Sheet) → từ khoá tự gửi lên
+  const keep = E; E = makeEnv(); Object.assign(E.sheets, keep.sheets); Object.assign(E.props, keep.props); Object.assign(E.drive, keep.drive);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForFunction(() => /Đã đồng bộ/.test(document.querySelector('#sync').textContent), null, { timeout: 15000 });
+  assert.deepStrictEqual(E.sheets.TuKhoa.data[1], ['lò hơi', 'Khu vực', 'Khu lò hơi']);
 
   console.log('sheet rows:', rows().length, 'api calls:', calls.length);
   console.log('ERRORS:', JSON.stringify(errors));

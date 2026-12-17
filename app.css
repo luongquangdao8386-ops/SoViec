@@ -187,6 +187,15 @@ main{position:relative;margin-top:-24px;background:var(--bg);border-radius:24px 
 .rl{list-style:none;margin:0;padding:0}
 .rl li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
 #copytxt{margin-top:12px;font-size:15px}
+#xlsx{margin-top:10px}
+/* từ khoá riêng (Cài đặt) */
+.kwl{list-style:none;margin:10px 0 0;padding:0}
+.kwl li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:2px 0 2px 2px}
+.kwt{flex:1;font-size:15px;overflow-wrap:anywhere}
+.kx{width:44px;height:44px;border:0;border-radius:50%;background:transparent;color:var(--mute);display:grid;place-items:center;flex:none}
+.kx:active{background:var(--soft)}
+.sg p.kwe{margin-top:8px}
+.sg .lb{margin-top:14px}
 
 /* màn hình PIN */
 .gate{position:fixed;inset:0;z-index:50;background:var(--hero);color:var(--heroOn);display:flex;padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));overflow:auto}

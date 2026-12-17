@@ -4,7 +4,8 @@ Sổ ghi việc phát sinh hằng ngày cho người quản lý cơ điện. Ch�
 
 - Gõ một câu như khi ghi sổ, ví dụ “Thay đèn kho thành phẩm mai gấp, quản đốc giao”. App tự nhận ra hạn, mức gấp, người giao, khu vực và loại việc.
 - Màn hình đầu cho thấy việc nên làm trước, việc trễ hạn và việc đang chờ người khác.
-- Báo cáo tuần và tháng có biểu đồ, có đoạn tóm tắt tự viết, và có thể sao chép thành chữ để dán vào Zalo, WeChat hoặc Word.
+- Dạy app cách bạn hay ghi bằng **Từ khoá riêng** (ví dụ “lò hơi” → Khu vực: Khu lò hơi). Danh sách nằm trong trang **TuKhoa** của Sheet.
+- Báo cáo tuần và tháng có biểu đồ, có đoạn tóm tắt tự viết, và có thể sao chép thành chữ để dán vào Zalo, WeChat hoặc Word, hoặc **xuất ra file Excel**.
 - Chụp ảnh hiện trường cho mỗi việc. Ảnh được thu nhỏ trên máy, lưu vào thư mục Google Drive **Sổ việc – Ảnh**, cột **Ảnh** trong Sheet giữ link.
 - Mở được app khi không có mạng. Việc và ảnh ghi lúc mất mạng được giữ trên máy, có mạng tự gửi.
 - Cuối năm chuyển việc đã xong sang trang **LuuTru_<năm>** để app luôn nhẹ. Báo cáo năm cũ vẫn xem được.
@@ -16,7 +17,7 @@ Sổ ghi việc phát sinh hằng ngày cho người quản lý cơ điện. Ch�
 |---|---|
 | Giao diện | GitHub Pages: `https://luongquangdao8386-ops.github.io/SoViec/` |
 | Máy chủ | Apps Script gắn với Google Sheet “Sổ việc” (file `apps-script/Code.gs`) |
-| Dữ liệu | Google Sheet “Sổ việc”, trang `Viec` (việc đã lưu trữ: `LuuTru_<năm>`) |
+| Dữ liệu | Google Sheet “Sổ việc”, trang `Viec` (việc đã lưu trữ: `LuuTru_<năm>`, từ khoá riêng: `TuKhoa`) |
 | Ảnh | Google Drive, thư mục `Sổ việc – Ảnh` |
 
 Mỗi thay đổi được lưu ngay trên máy rồi gửi lên Sheet. Nếu đang mất mạng, app giữ lại và tự gửi khi có mạng.
@@ -35,6 +36,29 @@ Mỗi thay đổi được lưu ngay trên máy rồi gửi lên Sheet. Nếu đ
 6. Bấm nút **Chia sẻ → Thêm vào MH chính** để có biểu tượng Sổ việc như một app.
 
 Khi sửa `Code.gs` về sau: **Triển khai → Quản lý bài triển khai** (Manage deployments) → biểu tượng bút chì → Phiên bản: **Phiên bản mới** (New version) → **Triển khai**. Làm như vậy thì link `/exec` giữ nguyên.
+
+## Cập nhật lên Phiên 3
+
+1. Mở Google Sheet “Sổ việc” → **Tiện ích mở rộng → Apps Script** (Extensions → Apps Script).
+2. Mở link code mới: <https://raw.githubusercontent.com/luongquangdao8386-ops/SoViec/main/apps-script/Code.gs> → **Ctrl+A** rồi **Ctrl+C** (máy Mac: **⌘+A**, **⌘+C**). Quay lại Apps Script, bấm vào trong `Code.gs`, **Ctrl+A** rồi **Ctrl+V** để thay toàn bộ. Bấm **Lưu** (biểu tượng đĩa mềm).
+3. **Triển khai → Quản lý bài triển khai** (Deploy → Manage deployments) → chọn bài triển khai đang dùng → biểu tượng **bút chì** (Edit) → ô Phiên bản (Version) chọn **Phiên bản mới** (New version) → **Triển khai** (Deploy). Link `/exec` giữ nguyên.
+4. Trên iPhone: đóng hẳn app Sổ việc rồi mở lại. Trong **Cài đặt** thấy “Sổ việc 3.0” và mục **Từ khoá riêng** là xong.
+
+Phiên 3 không cần quyền mới, không phải chạy `setup`. Trang `TuKhoa` được tạo khi bạn thêm từ khoá đầu tiên. Các trang và cột cũ giữ nguyên.
+Nếu iPhone lên bản 3.0 trước khi làm bước 2–3: việc vẫn gửi lên Sheet bình thường, riêng từ khoá được giữ trên máy và dòng đồng bộ báo “Không rõ yêu cầu: saveWords”. Làm xong bước 2–3 thì từ khoá tự gửi lên.
+
+## Từ khoá riêng
+
+**Cài đặt → Từ khoá riêng**: ghi chữ hay xuất hiện trong câu, chọn điền vào **Loại việc**, **Người giao** hoặc **Khu vực**, rồi bấm **Thêm từ khoá**. Ví dụ:
+- “lò hơi” → Khu vực: Khu lò hơi
+- “anh Tuấn” → Người giao: Phó giám đốc
+- “PCCC” → Loại việc: Khác
+
+Từ khoá riêng được ưu tiên hơn cách app tự đoán. Ghi từ khoá không dấu thì câu có dấu hay không dấu đều khớp. Muốn sửa nhiều cùng lúc: mở trang **TuKhoa** trong Sheet (3 cột: Từ khoá · Áp vào · Ghi thành), lần mở app sau sẽ thấy.
+
+## Xuất Excel
+
+Màn hình **Báo cáo** → chọn tuần hoặc tháng → **Xuất Excel**. Trên iPhone hiện bảng Chia sẻ: **Lưu vào Tệp** (Save to Files), gửi qua Zalo, Mail… File có 3 trang: **Tóm tắt** (số liệu, theo loại việc, theo người giao), **Việc đã xong**, **Việc còn tồn** (có hạn, tình hình trễ, ghi chú). File được tạo ngay trên máy nên không cần mạng.
 
 ## Cập nhật lên Phiên 2
 
@@ -73,6 +97,6 @@ Mở Apps Script, chọn hàm **resetPin** rồi bấm **Chạy**. Lần mở ap
 - `config.js`: link Apps Script. Để trống thì app hỏi link lần đầu.
 - `manifest.webmanifest`, `icons/`: biểu tượng khi thêm vào màn hình chính.
 - `sw.js`: giữ giao diện trên máy để mở khi không có mạng.
-- `apps-script/Code.gs`: phần chạy trên Google (PIN, đọc và ghi Sheet, ảnh trên Drive, lưu trữ năm).
+- `apps-script/Code.gs`: phần chạy trên Google (PIN, đọc và ghi Sheet, ảnh trên Drive, lưu trữ năm, từ khoá riêng).
 - `tests/`: chạy thử không cần Google (`node tests/gas-unit.js`, `node tests/e2e.js`).
 - `KE-HOACH.md`: các quyết định và kế hoạch các phiên.

@@ -33,6 +33,7 @@
 
 Có thể sửa trực tiếp trong Sheet. Lần mở app sau sẽ thấy thay đổi.
 Trang `LuuTru_<năm>`: cùng tiêu đề và thứ tự cột như `Viec`, chứa việc đã xong của năm đó.
+Trang `TuKhoa` (Phiên 3): 3 cột **Từ khoá · Áp vào · Ghi thành**. “Áp vào” là Loại việc / Người giao / Khu vực; với Loại việc, “Ghi thành” là tên loại (Điện, Nước…). App ghi đè cả trang mỗi lần sửa danh sách.
 
 ## Các phiên
 
@@ -48,9 +49,20 @@ Trang `LuuTru_<năm>`: cùng tiêu đề và thứ tự cột như `Viec`, chứ
 - Mở app khi không có mạng (`sw.js`). Ảnh chụp lúc mất mạng giữ trong IndexedDB, có mạng tự gửi.
 - Lưu trữ cuối năm: nút trong Cài đặt (từ tháng 12) và gợi ý ở màn hình đầu (khi còn việc xong của năm trước). Báo cáo kỳ cũ đọc lại từ `LuuTru_<năm>`.
 
-### Phiên 3: Dùng thử 1–2 tuần rồi chỉnh
-- Sửa theo góp ý khi dùng thật: từ khoá nhận loại việc, người giao hay gặp, cách báo cáo.
-- Xuất Excel báo cáo tháng nếu cần.
+### Phiên 3: Nhận câu chính xác hơn, từ khoá riêng, xuất Excel (đã xong 17/12/2026, bản 3.0)
+- Mẫu góp ý người dùng gửi lúc làm phiên này còn để trống (app mới chạy thật từ 17/12/2026), nên phiên này sửa những lỗi nhận câu tự tìm ra và thêm cách để người dùng tự dạy app:
+  - So khớp có dấu: “đến” không còn thành Chiếu sáng, “với” không thành Nước, “lãnh đạo” không thành Điều hoà, “mùa” không thành mua sắm, “mái” không thành “mai”, “cn” (công nhân) không thành chủ nhật. Câu gõ không dấu vẫn hiểu như cũ. “hòa” và “hoà” coi như nhau.
+  - Thêm từ khoá loại việc (chập, cầu dao, biến áp, máy lạnh, bồn cầu, tắc…). Loại việc xét câu đã bỏ phần khu vực trước (“chập điện kho lạnh” là Điện).
+  - Hạn: thêm “20/12/2026”, “ngày 28”, “20 tháng 12”, “cuối tháng”, “cuối năm”, “tuần này”, “thứ 5 tuần sau”, “ngày mốt”, “3 hôm”.
+  - Gấp / khi rảnh: thêm “làm ngay”, “xử lý ngay”, “ưu tiên”, “hoả tốc”, “không vội”, “từ từ”.
+  - Người giao: “anh Hùng giao”, “chị Lan nhờ”, “phòng QA yêu cầu”, “pgđ”, “thủ kho”, “đi tuần thấy” (Tự phát hiện).
+  - Khu vực: ngoài khu vực đã ghi trước đây, app đoán từ “kho …”, “xưởng …”, “phòng …”, “tủ điện …”, “nhà ăn”, “hành lang tầng 2”…
+- **Từ khoá riêng** (Cài đặt; trang `TuKhoa`): người dùng tự thêm “chữ trong câu → loại việc / người giao / khu vực”, được ưu tiên hơn cách app đoán.
+- **Xuất Excel** báo cáo tuần và tháng (3 trang: Tóm tắt, Việc đã xong, Việc còn tồn), tạo ngay trên máy, iPhone mở bảng Chia sẻ.
+- Báo cáo trong app giữ nguyên (chưa có góp ý cụ thể).
+
+### Phiên sau (khi có góp ý thật)
+- Câu bị nhận sai: thêm vào bộ câu mẫu ở bước 20 của `tests/e2e.js` (câu → kết quả đúng), rồi sửa `RULES` / `dueOf` / `giverOf` / `areaGuess` trong `app.js`. Lỗi riêng của một người hay một nơi thì hướng dẫn người dùng thêm **Từ khoá riêng** thay vì sửa code.
 
 ## Ghi chú kỹ thuật (cho phiên sau đọc trước khi sửa)
 
@@ -62,15 +74,20 @@ Trang `LuuTru_<năm>`: cùng tiêu đề và thứ tự cột như `Viec`, chứ
 
 **Gọi Apps Script:** `fetch` POST tới link `/exec`, `Content-Type: text/plain`, thân là JSON `{action, token, ...}`.
 - Không cần token: `status` (trả `hasPin`), `setPin`, `login` (trả `token`).
-- Cần token: `list` (trả thêm `archives`: các năm đã có trang lưu trữ), `save` (`task`), `delete` (`id`), `changePin` (`old`, `pin`), `logout`.
+- Cần token: `list` (trả thêm `archives`: các năm đã có trang lưu trữ; Phiên 3 thêm `words`), `save` (`task`), `delete` (`id`), `changePin` (`old`, `pin`), `logout`.
+- Phiên 3: `saveWords` (`words`: cả danh sách `{k, f: 'cat'|'by'|'area', v}`, với `cat` thì `v` là mã loại việc) → ghi đè trang `TuKhoa`, trả lại danh sách đã làm sạch. `status` trả `version: 3`.
 - Phiên 2: `addPhoto` (`id` việc, `pid` mã ảnh do app tạo, `data` data URL JPEG; gửi lại cùng `pid` trong 6 giờ không tạo trùng), `delPhoto` (`id`, `file`), `photo` (`files`: tối đa 6 mã file → `data` {mã: data URL}; chỉ đọc file trong thư mục ảnh), `archive` (`year`: chuyển việc xong có năm xong ≤ `year`), `listArchive` (`year`).
 - `save` không sửa cột Ảnh của dòng đã có (chỉ `addPhoto`/`delPhoto` sửa). Dòng mới (ví dụ hoàn tác xoá) thì ghi lại `task.photos`.
 - Trả về `{ok, error}`. `auth:true` là token hết hạn → app hiện màn hình PIN. `bad:true` là dữ liệu sai → app bỏ thay đổi đó. Lỗi khác là lỗi tạm thời → app giữ lại, gửi sau.
 
 **Bên app (`app.js`):**
-- localStorage: `soviec.api` (link dán trên máy), `soviec.token`, `soviec.cache` (danh sách việc), `soviec.outbox` (thay đổi chưa gửi), `soviec.lastSync`, `soviec.arch` (các năm đã lưu trữ), `soviec.photoCache` (thứ tự ảnh đã tải, giữ 200 ảnh).
+- localStorage: `soviec.api` (link dán trên máy), `soviec.token`, `soviec.cache` (danh sách việc), `soviec.outbox` (thay đổi chưa gửi), `soviec.lastSync`, `soviec.arch` (các năm đã lưu trữ), `soviec.photoCache` (thứ tự ảnh đã tải, giữ 200 ảnh), `soviec.words` (từ khoá riêng, Phiên 3).
 - IndexedDB `soviec`, kho `kv`: `p:<mã>` ảnh chưa gửi, `c:<mã file Drive>` ảnh đã tải, `a:<năm>` việc lưu trữ năm đó.
 - Hàng đợi có thêm `{op:'photo', id:<mã ảnh>, tid:<mã việc>}` và `{op:'unphoto', id:'u'+file, tid, file}`. Khi gửi: việc (save/del) đi trước, ảnh đi sau.
+- Phiên 3: `{op:'words', id:'~words', words}` (cả danh sách), gửi sau cùng để Code.gs cũ chưa có `saveWords` không chặn việc và ảnh. Khi `list` trả `words` mà hàng đợi không còn `words` thì lấy bản trong Sheet.
+- Hiểu câu gõ (Phiên 3): `matcher(text)` có `has` (từ khoá của app: luôn so có dấu, trừ khi cả câu không dấu) và `loose` (chữ người dùng ghi: từ khoá không dấu thì so bỏ dấu). `detect(t, area)` = loại việc; `parse(text)` = `{due, pri, by, area}` qua `dueOf`, `giverOf`, `areaGuess`. Thứ tự ưu tiên: từ khoá riêng → từ khoá của app / giá trị đã ghi trước đây → đoán.
+- `window.SoViecTest = {parse, detect, today}` chỉ để bài chạy thử gọi phần hiểu câu với ngày giả định.
+- Xuất Excel: `workbook()` tự gói file .xlsx (zip không nén + CRC32, chữ ghi thẳng trong ô, ngày là ngày thật định dạng dd/mm/yyyy). `exportXlsx()` dùng `navigator.share` có file (iPhone), không được thì tải về.
 - `task.photos`: mã file Drive. Ảnh chưa gửi không nằm trong `photos` mà lấy từ hàng đợi (`pend(id)`).
 - Mỗi thay đổi: sửa `tasks` → `change({op:'save',task})` hoặc `{op:'del',id}` → lưu máy → gửi. Hàng đợi chỉ giữ thay đổi mới nhất của mỗi việc.
 - Đồng bộ: gửi hết hàng đợi rồi `list`; dữ liệu Sheet được lấy làm gốc, sau đó áp lại các thay đổi còn trong hàng đợi.
@@ -86,6 +103,7 @@ Trang `LuuTru_<năm>`: cùng tiêu đề và thứ tự cột như `Viec`, chứ
 **Chạy thử (không cần Google):**
 - `node tests/gas-unit.js`: kiểm tra `Code.gs` trên Sheet giả lập.
 - `node tests/e2e.js`: chạy cả app trên khung iPhone 13 (Playwright), nối với `Code.gs` giả lập (có Drive giả lập); ảnh chụp ở `tests/shots/`. Có bước tắt hẳn mạng rồi tải lại trang để thử `sw.js`.
+  Phiên 3 thêm: bộ câu mẫu (bước 20), từ khoá riêng (21), xuất Excel rồi đọc lại bằng `openpyxl` của Python (22), app 3.0 chạy với `Code.gs` Phiên 2 lấy từ git (23).
 
 **Ghi chú gốc cho Phiên 2 (đã làm):**
 - Ảnh: thu nhỏ trên máy (cạnh dài 900px, JPEG 0.72, hàm dưới đây lấy từ bản thử) → gửi base64 lên Apps Script → lưu vào thư mục Drive “Sổ việc – Ảnh” → thêm cột “Ảnh” ở cuối Sheet giữ link.

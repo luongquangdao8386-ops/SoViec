@@ -1,5 +1,5 @@
 /**
- * Sổ việc – phần Apps Script (Phiên 2: ảnh hiện trường, lưu trữ cuối năm)
+ * Sổ việc – phần Apps Script (Phiên 3: thêm từ khoá riêng – trang "TuKhoa")
  *
  * Dán TOÀN BỘ file này vào Apps Script của Google Sheet "Sổ việc"
  * (Tiện ích mở rộng → Apps Script), thay hết nội dung cũ, rồi bấm Lưu.
@@ -9,6 +9,8 @@
  *                 Chạy lại không sao: dữ liệu và thứ tự cột cũ giữ nguyên.
  * - resetPin()  : khi QUÊN PIN – chạy hàm này, lần mở app sau sẽ được tạo PIN mới.
  * - luuTruNamCu(): chuyển việc đã xong của các năm trước sang trang LuuTru_<năm> (app cũng có nút này).
+ * - Trang "TuKhoa" (Phiên 3): từ khoá riêng giúp app nhận đúng loại việc, người giao, khu vực.
+ *   App tự tạo trang này khi bạn thêm từ khoá đầu tiên. Sửa trực tiếp trong Sheet cũng được.
  *
  * Triển khai (Deploy) → Bài triển khai mới (New deployment) → Ứng dụng web (Web app)
  *   Thực thi với tư cách: Tôi (Me) · Người có quyền truy cập: Bất kỳ ai (Anyone)
@@ -24,6 +26,10 @@ const PHOTO_HEAD = 'Ảnh';            // cột giữ link ảnh, nằm sau các
 const PHOTO_DIR = 'Sổ việc – Ảnh';   // thư mục Google Drive chứa ảnh
 const MAX_PHOTOS = 12;               // tối đa ảnh cho một việc
 const ARCH_PREFIX = 'LuuTru_';       // trang lưu trữ: LuuTru_2026, LuuTru_2027…
+const WORD_SHEET = 'TuKhoa';         // từ khoá riêng (Phiên 3)
+const WORD_HEAD = ['Từ khoá', 'Áp vào', 'Ghi thành'];
+const WORD_FIELDS = { cat: 'Loại việc', by: 'Người giao', area: 'Khu vực' };
+const MAX_WORDS = 300;
 
 // [khoá trong app, tiêu đề cột trong Sheet] – KHÔNG đổi thứ tự cột
 const COLS = [
@@ -68,13 +74,13 @@ function doPost(e) {
   try {
     const p = PropertiesService.getScriptProperties();
     switch (req.action) {
-      case 'status': return out_({ ok: true, hasPin: !!p.getProperty('PIN_HASH'), version: 2 });
+      case 'status': return out_({ ok: true, hasPin: !!p.getProperty('PIN_HASH'), version: 3 });
       case 'setPin': return out_(setPin_(req.pin));
       case 'login': return out_(login_(req.pin));
     }
     if (!checkToken_(req.token)) return out_({ ok: false, auth: true, error: 'Cần nhập lại PIN.' });
     switch (req.action) {
-      case 'list': return out_({ ok: true, tasks: listTasks_(), archives: archiveYears_() });
+      case 'list': return out_({ ok: true, tasks: listTasks_(), archives: archiveYears_(), words: listWords_() });
       case 'save': return out_({ ok: true, task: saveTask_(req.task) });
       case 'delete': deleteTask_(req.id); return out_({ ok: true });
       case 'addPhoto': return out_(addPhoto_(req.id, req.pid, req.data));
@@ -82,6 +88,7 @@ function doPost(e) {
       case 'photo': return out_({ ok: true, data: getPhotos_(req.files) });
       case 'archive': return out_(archive_(req.year));
       case 'listArchive': return out_({ ok: true, tasks: listArchive_(req.year) });
+      case 'saveWords': return out_({ ok: true, words: saveWords_(req.words) });
       case 'changePin': return out_(changePin_(req.old, req.pin));
       case 'logout': p.deleteProperty('TOK_' + req.token); return out_({ ok: true });
     }
@@ -526,6 +533,66 @@ function luuTruNamCu() {
   const r = archive_(Number(today_().slice(0, 4)) - 1);
   Logger.log('Đã chuyển ' + r.moved + ' việc sang trang lưu trữ: ' + JSON.stringify(r.years));
   return r;
+}
+
+/* ---------------- từ khoá riêng (trang TuKhoa) ---------------- */
+
+/** Đọc từ khoá riêng: mỗi dòng [Từ khoá, Áp vào (Loại việc / Người giao / Khu vực), Ghi thành]. */
+function listWords_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(WORD_SHEET);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const res = [];
+  sh.getRange(2, 1, sh.getLastRow() - 1, 3).getDisplayValues().forEach(function (r) {
+    const w = cleanWord_({ k: r[0], f: wordField_(r[1]), v: r[2] });
+    if (w) res.push(w);
+  });
+  return res.slice(0, MAX_WORDS);
+}
+
+function wordField_(s) {
+  s = String(s || '').trim().toLowerCase();
+  for (const k in WORD_FIELDS) if (k === s || WORD_FIELDS[k].toLowerCase() === s) return k;
+  if (/^khu vực|thiết bị/.test(s)) return 'area';
+  return '';
+}
+
+function cleanWord_(x) {
+  if (!x) return null;
+  const k = clip_(String(x.k == null ? '' : x.k).replace(/^'/, ''), 60), f = String(x.f || '');
+  let v = clip_(String(x.v == null ? '' : x.v).replace(/^'/, ''), 200);
+  if (!k || !v || !WORD_FIELDS[f]) return null;
+  if (f === 'cat') { v = code_('cat', v); if (!v) return null; }
+  return { k: k, f: f, v: v };
+}
+
+/** App gửi cả danh sách từ khoá: ghi đè trang TuKhoa (tạo trang nếu chưa có). */
+function saveWords_(list) {
+  if (!Array.isArray(list)) throw bad_('Danh sách từ khoá không hợp lệ.');
+  const words = list.map(cleanWord_).filter(Boolean).slice(0, MAX_WORDS);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const ss = SpreadsheetApp.getActive();
+    let sh = ss.getSheetByName(WORD_SHEET);
+    if (!sh) {
+      sh = ss.insertSheet(WORD_SHEET);
+      sh.getRange(1, 1, sh.getMaxRows(), 3).setNumberFormat('@').setVerticalAlignment('top');
+      sh.getRange(1, 1, 1, 3).setValues([WORD_HEAD])
+        .setFontWeight('bold').setBackground('#262b33').setFontColor('#ffffff');
+      sh.setFrozenRows(1);
+      [180, 120, 220].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+    }
+    const old = sh.getLastRow() - 1;
+    if (old > 0) sh.getRange(2, 1, old, 3).clearContent();
+    if (words.length) {
+      sh.getRange(2, 1, words.length, 3).setNumberFormat('@').setValues(words.map(function (w) {
+        return [safe_(w.k), WORD_FIELDS[w.f], safe_(w.f === 'cat' ? LABELS.cat[w.v] : w.v)];
+      }));
+    }
+    return words;
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* ---------------- đổi qua lại giữa app và Sheet ---------------- */

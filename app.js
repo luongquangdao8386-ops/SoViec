@@ -1,12 +1,14 @@
-/* Sổ việc – app.js (Phiên 2)
+/* Sổ việc – app.js (Phiên 3)
  * Giao diện ghi việc + báo cáo, lưu vào Google Sheet qua Apps Script.
  * Mỗi thay đổi lưu ngay trên máy, rồi gửi lên Sheet (hết mạng thì giữ lại, có mạng tự gửi).
  * Phiên 2: ảnh hiện trường (Google Drive), mở app không cần mạng (sw.js), lưu trữ cuối năm.
+ * Phiên 3: nhận câu gõ chính xác hơn (so khớp có dấu, đoán khu vực, người giao), từ khoá riêng (trang TuKhoa),
+ *          xuất báo cáo ra Excel (.xlsx tạo ngay trên máy).
  */
 (() => {
 'use strict';
-const VER = '2.0';
-const LS = { api: 'soviec.api', tok: 'soviec.token', cache: 'soviec.cache', out: 'soviec.outbox', sync: 'soviec.lastSync', arch: 'soviec.arch', pc: 'soviec.photoCache' };
+const VER = '3.0';
+const LS = { api: 'soviec.api', tok: 'soviec.token', cache: 'soviec.cache', out: 'soviec.outbox', sync: 'soviec.lastSync', arch: 'soviec.arch', pc: 'soviec.photoCache', kw: 'soviec.words' };
 
 /* ---------- tiện ích ---------- */
 const $ = s => document.querySelector(s);
@@ -79,7 +81,7 @@ const I = {
   cam: 'M4 8h3l2-3h6l2 3h3v12H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   up: 'M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1 0 8M12 12v8M9 15l3-3 3 3',
   arch: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
-  left: 'm15 5-7 7 7 7', right: 'm9 5 7 7-7 7',
+  left: 'm15 5-7 7 7 7', right: 'm9 5 7 7-7 7', x: 'M6 6l12 12M18 6 6 18',
   wifi: 'M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M12 20h.01M5 12.9a10 10 0 0 1 5.2-2.8M19 12.9a10 10 0 0 0-2.4-1.7M1.4 9a15 15 0 0 1 4.3-2.7M22.6 9A15 15 0 0 0 10.7 5'
 };
 const ic = (k, c) => `<svg class="i${c ? ' ' + c : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[k]}"/></svg>`;
@@ -94,19 +96,63 @@ const CAT = {
   giay: { n: 'Giấy tờ, mua sắm', c: '#b0215b', d: '#ff8fb8', p: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6' },
   khac: { n: 'Khác', c: '#5a6478', d: '#a3adc2', p: 'M14.7 6.3a4 4 0 0 0-5.4 5.2L4 16.8 7.2 20l5.3-5.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z' }
 };
+/* ---------- nhận câu gõ: so khớp có dấu ---------- */
+// Phiên 3: từ khoá có dấu thì so khớp có dấu, để “đến” không thành “đèn”, “với” không thành “vòi”,
+// “lãnh đạo” không thành “lạnh”, “mùa” không thành “mua”. Câu gõ không dấu thì so khớp bỏ dấu như cũ.
+const TONE = { 'òa': 'oà', 'óa': 'oá', 'ỏa': 'oả', 'õa': 'oã', 'ọa': 'oạ', 'òe': 'oè', 'óe': 'oé', 'ỏe': 'oẻ', 'õe': 'oẽ', 'ọe': 'oẹ', 'ùy': 'uỳ', 'úy': 'uý', 'ủy': 'uỷ', 'ũy': 'uỹ', 'ụy': 'uỵ' };
+const canon = s => String(s || '').normalize('NFC').toLowerCase().replace(/[òóỏõọ][ae]|[ùúủũụ]y/g, m => TONE[m] || m);   // “hòa” = “hoà”
+const toks = s => ' ' + canon(s).replace(/[^\p{L}\p{N}\/]+/gu, ' ').trim() + ' ';
+const KC = new Map();
+function keyOf(k) {
+  let o = KC.get(k);
+  if (!o) { const d = toks(k), s = words(k); o = { d, s, dia: norm(d) !== d, n: s.trim().length }; if (KC.size > 3000) KC.clear(); KC.set(k, o); }
+  return o;
+}
+function matcher(text) {
+  const d = toks(text), s = words(text), plain = norm(d) === d;
+  // has: từ khoá của app (luôn so có dấu, trừ khi cả câu không dấu) · loose: chữ bạn tự ghi (từ khoá không dấu thì so bỏ dấu)
+  const has = k => { const o = keyOf(k); return o.n > 0 && (plain ? s.includes(o.s) : d.includes(o.d)); };
+  const loose = k => { const o = keyOf(k); return o.n > 0 && (plain || !o.dia ? s.includes(o.s) : d.includes(o.d)); };
+  return { d, s, plain, has, loose };
+}
+// Tìm từ khoá khớp dài nhất trong danh sách [[giá trị, [từ, từ, …]], …]
+function best(m, list) {
+  let v = null, len = 0;
+  for (const [val, keys] of list) for (const k of keys) { if (m.loose(k)) { const n = keyOf(k).n; if (n > len) { v = val; len = n; } } }
+  return v;
+}
+
+/* từ khoá riêng của bạn (Cài đặt → Từ khoá riêng; trang TuKhoa trong Sheet) */
+const KWF = { cat: 'Loại việc', by: 'Người giao', area: 'Khu vực' };
+const cleanKw = a => (Array.isArray(a) ? a : []).map(x => ({ k: String((x && x.k) || '').trim().slice(0, 60), f: String((x && x.f) || ''), v: String((x && x.v) || '').trim().slice(0, 200) }))
+  .filter(x => x.k && x.v && KWF[x.f] && (x.f !== 'cat' || CAT[x.v]));
+let kws = cleanKw(getJ(LS.kw, []));
+const kwList = f => kws.filter(x => x.f === f).map(x => [x.v, [x.k]]);
+// push: gửi cả danh sách lên trang TuKhoa (hàng đợi chỉ giữ bản mới nhất)
+function setKw(list, push) {
+  kws = cleanKw(list); store.set(LS.kw, JSON.stringify(kws));
+  if (push) change({ op: 'words', id: '~words', words: kws });
+}
+
 const RULES = [
-  ['giay', / (ho so|kiem dinh|hop dong|bao cao) /],
-  ['khi', / (may nen|khi nen|binh chua khi|may say khi) /],
-  ['hvac', / (dieu hoa|quat|thap giai nhiet|chiller|thong gio|ahu|fcu|kho lanh|lanh) /],
-  ['may', / (may phat|thang may|bac dan|vong bi|dong co|hop so|bang tai|xe nang) /],
-  ['dien', / (dien|tu dien|contactor|aptomat|cb|mcb|mccb|o cam|cong tac|cos|cach dien|cap dien|cuon cap|day cap|msb|db|ups|bien tan|role) /],
-  ['den', / (den|led|bong|chieu sang) /],
-  ['nuoc', / (nuoc|ong cap|voi|bom|be nuoc|thoat|ro ri) /],
-  ['may', / (motor|may|thiet bi) /],
-  ['giay', / (bao gia|mua|de nghi|vat tu) /]
-];
-const detect = s => { const w = words(s); for (const [k, r] of RULES) if (r.test(w)) return k; return 'khac'; };
-const catOf = t => (CAT[t.cat] ? t.cat : '') || detect(t.t + ' ' + t.area);
+  ['giay', 'hồ sơ|kiểm định|hợp đồng|báo cáo|nghiệm thu|thanh toán|thanh lý|chứng từ|đặt hàng'],
+  ['khi', 'máy nén|khí nén|bình chứa khí|máy sấy khí|van khí|ống khí|rò khí|xì khí|hơi nén'],
+  ['hvac', 'điều hoà|máy lạnh|quạt|tháp giải nhiệt|chiller|thông gió|ahu|fcu|kho lạnh|lạnh|hút mùi|hút khói|dàn nóng|dàn lạnh|nạp gas|gas lạnh'],
+  ['may', 'máy phát|thang máy|bạc đạn|vòng bi|động cơ|hộp số|băng tải|xe nâng|dây curoa|bánh răng|puly|xích tải'],
+  ['dien', 'điện|tủ điện|contactor|khởi động từ|aptomat|át|cb|mcb|mccb|acb|elcb|rcbo|ổ cắm|phích cắm|công tắc|cos|cáp|dây cáp|cuộn cáp|msb|db|ups|ats|biến tần|inverter|rơ le|role|relay|cầu dao|cầu chì|biến áp|tụ bù|chập|tiếp địa|chống sét|plc|cảm biến|sensor'],
+  ['den', 'đèn|led|bóng|chiếu sáng'],
+  ['nuoc', 'nước|vòi|bơm|bể nước|bồn nước|rò rỉ|rò|bồn cầu|bồn rửa|lavabo|cống|tắc|nghẹt|wc|toilet|nhà vệ sinh'],
+  ['may', 'motor|mô tơ|máy|thiết bị|bôi trơn'],
+  ['giay', 'báo giá|mua|đề nghị|vật tư|dự toán|đơn hàng|giấy tờ|phiếu']
+].map(([k, s]) => [k, s.split('|')]);
+// Loại việc: từ khoá riêng trước; rồi xét câu đã bỏ phần khu vực (“chập điện kho lạnh” là việc Điện), cuối cùng xét cả câu.
+function detect(s, area) {
+  const all = matcher(s + ' ' + (area || '')), own = best(all, kwList('cat'));
+  if (own) return own;
+  const rule = m => { for (const [k, keys] of RULES) if (keys.some(m.has)) return k; return ''; };
+  return (area && rule(matcher(toks(s).replace(toks(area), ' ')))) || rule(all) || 'khac';
+}
+const catOf = t => (CAT[t.cat] ? t.cat : '') || detect(t.t, t.area);
 const tile = (k, sz) => { const c = CAT[k] || CAT.khac; return `<span class="tile${sz ? ' ' + sz : ''}" style="--c:${c.c};--cd:${c.d}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.p}"/></svg></span>`; };
 
 const PRI = { gap: 'Gấp', thuong: 'Thường', thap: 'Khi rảnh' };
@@ -189,7 +235,8 @@ function change(op) {
   clearTimeout(fq); fq = setTimeout(() => sync(false), 400);
 }
 // Gửi việc (lưu, xoá) trước, ảnh sau: ảnh chỉ gắn được vào việc đã có trong Sheet.
-const nextOp = () => outbox.find(o => o.op === 'save' || o.op === 'del') || outbox[0];
+// Từ khoá riêng gửi sau cùng (Code.gs cũ chưa có saveWords thì việc và ảnh vẫn gửi được).
+const nextOp = () => outbox.find(o => o.op === 'save' || o.op === 'del') || outbox.find(o => o.op !== 'words') || outbox[0];
 async function flush() {
   while (outbox.length) {
     const op = nextOp();
@@ -200,10 +247,11 @@ async function flush() {
       pic = await db.get('p:' + op.id);
       r = pic ? await call('addPhoto', { id: op.tid, pid: op.id, data: pic.data }) : { ok: false, bad: true, error: 'ảnh không còn trên máy.' };
     } else if (op.op === 'unphoto') r = await call('delPhoto', { id: op.tid, file: op.file });
+    else if (op.op === 'words') r = await call('saveWords', { words: op.words });
     else r = { ok: false, bad: true, error: 'thay đổi không rõ.' };
     if (r.auth) { const e = new Error('auth'); e.auth = true; throw e; }
     if (!r.ok && !r.bad) { const e = new Error(r.error || 'Apps Script báo lỗi.'); throw e; }
-    if (!r.ok) toast((op.op === 'photo' ? 'Không lưu được 1 ảnh: ' : 'Không lưu được 1 việc: ') + (r.error || ''));
+    if (!r.ok) toast((op.op === 'photo' ? 'Không lưu được 1 ảnh: ' : op.op === 'words' ? 'Không lưu được từ khoá: ' : 'Không lưu được 1 việc: ') + (r.error || ''));
     if (op.op === 'photo') {
       if (r.ok && r.file) {
         await cachePhoto(r.file, pic.data);
@@ -245,6 +293,7 @@ async function sync(pull) {
         if (!r.ok) throw new Error(r.error || 'Apps Script báo lỗi.');
         applyServer(r.tasks);
         if (Array.isArray(r.archives)) setArch(r.archives);
+        if (Array.isArray(r.words) && !outbox.some(o => o.op === 'words')) setKw(r.words);
       }
       sstate = 'ok'; serr = '';
       lastSync = Date.now(); store.set(LS.sync, String(lastSync));
@@ -289,37 +338,99 @@ function toast(msg, undo) {
 
 /* ---------- hiểu câu gõ tự nhiên ---------- */
 function nextWd(w, allowToday) { const d = pd(TODAY); let n = (w - d.getDay() + 7) % 7; if (n === 0 && !allowToday) n = 7; return add(TODAY, n); }
+const WDN = { '2': 1, '3': 2, '4': 3, '5': 4, '6': 5, '7': 6, hai: 1, ba: 2, tu: 3, nam: 4, sau: 5, bay: 6 };
+function dueOf(m) {
+  const x = m.plain ? m.s : m.d, f = src => x.match(new RegExp(m.plain ? norm(src) : src)), has = m.has;
+  const T = pd(TODAY), Y = T.getFullYear(), M = T.getMonth() + 1;
+  const day = (y, mo, d) => { const dt = new Date(y, mo - 1, d); return d >= 1 && dt.getMonth() === mo - 1 ? ymd(dt) : ''; };
+  const ahead = (mo, d, y) => { if (y) return day(y < 100 ? 2000 + y : y, mo, d); let v = day(Y, mo, d); if (v && v < TODAY) v = day(Y + 1, mo, d); return v; };
+  const endM = k => ymd(new Date(Y, M - 1 + k + 1, 0));
+  let r, v;
+  if (['hôm nay', 'tối nay', 'chiều nay', 'sáng nay', 'trưa nay', 'bây giờ'].some(has)) return TODAY;
+  if (has('ngày mai') || has('mai')) return add(TODAY, 1);
+  if (has('trong ngày')) return TODAY;
+  if (has('ngày kia') || has('ngày mốt') || (!m.plain && has('mốt'))) return add(TODAY, 2);   // gõ không dấu thì “mot” có thể là “một”
+  if ((r = f(' (\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))? ')) && (v = ahead(+r[2], +r[1], r[3] && +r[3]))) return v;
+  if ((r = f(' (\\d{1,2}) tháng (\\d{1,2}) ')) && (v = ahead(+r[2], +r[1]))) return v;
+  if ((r = f(' (\\d{1,2}) (?:ngày|hôm) ')) && +r[1] <= 90) return add(TODAY, +r[1]);
+  if ((r = f(' ngày (\\d{1,2}) '))) { v = day(Y, M, +r[1]); if (!v || v < TODAY) v = day(M === 12 ? Y + 1 : Y, M % 12 + 1, +r[1]); if (v) return v; }
+  const nxt = has('tuần sau') || has('tuần tới');
+  let w = -1;
+  if ((r = f(' thứ (2|3|4|5|6|7|hai|ba|tư|năm|sáu|bảy) ')) || (r = f(' t([2-7]) '))) w = WDN[norm(r[1])];
+  else if (has('chủ nhật') || f(' (?:thứ|trước|vào|hạn|đến|sáng|chiều|tối) cn ')) w = 0;
+  if (w >= 0) { v = nextWd(w); if (nxt && v < nextWd(1)) v = add(v, 7); return v; }
+  if (has('cuối tuần sau') || has('cuối tuần tới')) return add(nextWd(6, true), 7);
+  if (has('cuối tuần')) return nextWd(6, true);
+  if (nxt) return nextWd(1);
+  if (has('tuần này') || has('trong tuần')) return T.getDay() === 0 ? TODAY : nextWd(6, true);
+  if (has('cuối tháng sau')) return endM(1);
+  if (has('cuối tháng') || has('trong tháng') || has('tháng này')) return endM(0);
+  if (has('cuối năm')) return Y + '-12-31';
+  return undefined;
+}
+const PRI_LOW = 'không gấp|không cần gấp|khi rảnh|lúc rảnh|khi nào rảnh|lúc nào rảnh|không vội|từ từ|khi có thời gian'.split('|');
+const PRI_HIGH = 'gấp|khẩn|khẩn cấp|cấp bách|hoả tốc|ngay lập tức|làm ngay|sửa ngay|xử lý ngay|ngay hôm nay|càng sớm càng tốt|ưu tiên'.split('|');
+const GALIAS = [
+  ['Giám đốc', 'giám đốc|sếp|gđ|ban giám đốc|bgđ'], ['Phó giám đốc', 'phó giám đốc|pgđ|phó gđ'],
+  ['Quản đốc xưởng', 'quản đốc|qđ'], ['Tự phát hiện', 'tự phát hiện|tự kiểm tra|đi kiểm tra thấy|đi tuần thấy'], ['Phòng Kho', 'thủ kho']
+].map(([v, s]) => [v, s.split('|')]);
+const HON = { a: 'Anh', anh: 'Anh', c: 'Chị', 'chị': 'Chị', 'chú': 'Chú', 'cô': 'Cô', 'bác': 'Bác', em: 'Em', 'ông': 'Ông', 'bà': 'Bà' };
+const VERB = '(?:giao|bảo|nhờ|yêu cầu|báo|nhắc|dặn|kêu|đề nghị)';
+const NOTNAME = /^(ấy|ta|kia|này|mình|em|ơi|giao|bảo|nhờ|báo|vừa|mới|đã|có|cũng|lại)$/;
+const capW = s => s.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+function giverOf(m, text) {
+  const own = best(m, kwList('by')); if (own) return own;
+  const t = ' ' + String(text || '').normalize('NFC').replace(/[^\p{L}\p{N}\-]+/gu, ' ') + ' ';
+  const known = nm => recent('by', 50).concat(GIVERS).find(x => canon(x) === canon(nm)) || nm;
+  // “anh Hùng giao”, “chị Lan nhờ”: tên người đứng ngay trước chữ giao/nhờ/bảo… là chắc nhất
+  let r = t.match(new RegExp(' (anh|chị|chú|cô|bác|em|ông|bà|a|c) (\\p{L}+)(?: (\\p{L}+))? ' + VERB + ' ', 'iu'));
+  if (r && !NOTNAME.test(canon(r[2])) && !(r[3] && NOTNAME.test(canon(r[3])))) return known(HON[canon(r[1])] + ' ' + capW([r[2], r[3]].filter(Boolean).join(' ')));
+  const L = [...GALIAS];
+  for (const g of [...new Set([...recent('by', 30), ...GIVERS])]) {
+    const p = canon(g).split(/\s+/), keys = [g];
+    if (p.length >= 3) keys.push(p.slice(0, 2).join(' '));
+    L.push([g, keys.filter(k => keyOf(k).n >= 5)]);
+  }
+  const g = best(m, L); if (g) return g;
+  r = t.match(new RegExp(' (phòng|tổ|bộ phận|ban) ([\\p{L}\\p{N}\\-]+(?: [\\p{L}\\p{N}\\-]+)?) ' + VERB + ' ', 'iu'));
+  if (r && !/^(giao|bảo|nhờ|báo|họp|ăn|nghỉ|khách|máy|điện|vệ|thay|server)( |$)/.test(canon(r[2]))) return known(cap(canon(r[1])) + ' ' + (r[2] === r[2].toLowerCase() ? cap(r[2]) : r[2]));
+  return '';
+}
+/* khu vực: từ khoá riêng → khu vực đã ghi trước đây → đoán từ chữ “kho …”, “xưởng …”, “phòng …” */
+const HEADS = ['tủ điện', 'phân xưởng', 'xưởng', 'kho', 'khu vực', 'khu', 'phòng', 'văn phòng', 'tầng', 'nhà ăn', 'nhà xe', 'nhà kho', 'nhà vệ sinh', 'nhà bảo vệ', 'nhà máy', 'căng tin', 'canteen', 'dây chuyền', 'chuyền', 'line', 'trạm', 'sảnh', 'hành lang', 'cầu thang', 'bãi xe', 'cổng', 'sân', 'lò hơi', 'tòa nhà', 'tháp nước'].map(h => canon(h).split(' ')).sort((a, b) => b.length - a.length);
+const NEEDMORE = new Set(['khu', 'khu vực', 'phòng', 'tầng', 'chuyền', 'dây chuyền', 'line', 'trạm', 'tủ điện', 'phân xưởng']);
+const NOTAREA = { 'phòng': /^(chay|chong|ngua|khi|ho|truong|thi)$/ };   // “phòng cháy”, “phòng ngừa” không phải khu vực
+const STOPW = new Set(('mai hôm ngày nay thứ tuần cuối đầu sáng chiều tối trưa gấp khẩn giao bảo nhờ báo yêu đề nhắc dặn trước sau bị đang cần kêu hỏng hư không chưa và với để cho do vì lúc khi rồi nữa đã thì là có ở tại của quản giám sếp phó anh chị chú cô bác ông bà em phải nên ngay lắm quá hết xong rất bên sửa thay kiểm lắp làm gặp lấy mua đo vệ thì hoặc hay mà nhưng còn t2 t3 t4 t5 t6 t7 cn gđ qđ pgđ ưu').split(' '));
+const STOPN = new Set([...STOPW].map(norm).filter(w => !['phong', 'kho', 'khu', 'tang', 'nha'].includes(w)));
+function areaGuess(text, by, plain) {
+  // câu không dấu: so với chữ đầu và chữ dừng đã bỏ dấu
+  const H = plain ? HEADS.map(p => p.map(norm)) : HEADS, SW = plain ? STOPN : STOPW, byN = norm(by);
+  const at = (C, j) => H.findIndex(p => p.every((x, q) => C[j + q] === x));
+  for (const seg of String(text || '').normalize('NFC').split(/[,.;:!?\n()]+/)) {
+    const W = seg.trim().split(/\s+/).filter(Boolean), C = W.map(w => canon(w).replace(/[^\p{L}\p{N}\-]/gu, ''));
+    for (let i = 0; i < W.length; i++) {
+      const hi = at(C, i); if (hi < 0) continue;
+      const h = HEADS[hi], hk = h.join(' '), nx = C[i + h.length] || '';
+      if (NOTAREA[hk] && NOTAREA[hk].test(norm(nx))) continue;
+      let j = i + h.length;
+      while (j < W.length && j - i < h.length + 4 && C[j] && !SW.has(C[j]) && !/\//.test(C[j]) && (norm(C[j]) === 'tang' || at(C, j) < 0)) j++;
+      if (j === i + h.length && NEEDMORE.has(hk)) continue;
+      const a = cap(W.slice(i, j).join(' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''));
+      if (byN && (norm(a) === byN || byN.endsWith(norm(a)))) continue;
+      return a;
+    }
+  }
+  return '';
+}
 function parse(text) {
-  const v = ' ' + String(text || '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}\/]+/gu, ' ').trim() + ' ';
-  const s = words(text), has = w => v.includes(' ' + w + ' '), r = {};
-  let m;
-  const WDN = { '2': 1, '3': 2, '4': 3, '5': 4, '6': 5, '7': 6, 'hai': 1, 'ba': 2, 'tư': 3, 'năm': 4, 'sáu': 5, 'bảy': 6 };
-  if (has('hôm nay') || has('tối nay') || has('chiều nay') || has('sáng nay') || has('trong ngày')) r.due = TODAY;
-  else if (has('ngày mai') || has('mai')) r.due = add(TODAY, 1);
-  else if (has('ngày kia')) r.due = add(TODAY, 2);
-  else if ((m = v.match(/ (\d{1,2})\/(\d{1,2}) /))) {
-    const d = +m[1], mo = +m[2];
-    if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12) { const y = pd(TODAY).getFullYear(); let x = ymd(new Date(y, mo - 1, d)); if (x < TODAY) x = ymd(new Date(y + 1, mo - 1, d)); r.due = x; }
-  }
-  else if ((m = v.match(/ thứ (2|3|4|5|6|7|hai|ba|tư|năm|sáu|bảy) /))) r.due = nextWd(WDN[m[1]]);
-  else if ((m = v.match(/ t([2-7]) /))) r.due = nextWd(WDN[m[1]]);
-  else if (has('chủ nhật') || has('cn')) r.due = nextWd(0);
-  else if (has('cuối tuần')) r.due = nextWd(6, true);
-  else if (has('tuần sau') || has('tuần tới')) r.due = nextWd(1);
-  else if ((m = v.match(/ (\d{1,2}) ngày /))) r.due = add(TODAY, +m[1]);
-  if (has('không gấp') || has('khi rảnh') || has('lúc rảnh')) r.pri = 'thap';
-  else if (has('gấp') || has('khẩn') || has('khẩn cấp') || has('ngay lập tức')) r.pri = 'gap';
-  const gv = [...new Set([...recent('by', 20), ...GIVERS])];
-  let best = '';
-  for (const g of gv) {
-    const n = norm(g).replace(/[^a-z0-9]+/g, ' ').trim(), parts = n.split(' ');
-    const keys = [n]; if (parts.length >= 3) keys.push(parts.slice(0, 2).join(' '));
-    if (keys.some(k => k.length >= 5 && s.includes(' ' + k + ' ')) && g.length > best.length) best = g;
-  }
-  if (!best && (has('sếp') || has('gđ'))) best = 'Giám đốc';
-  if (best) r.by = best;
-  let ar = '';
-  for (const a of recent('area', 50)) { const n = norm(a).replace(/[^a-z0-9]+/g, ' ').trim(); if (n.length >= 4 && s.includes(' ' + n + ' ') && a.length > ar.length) ar = a; }
+  const m = matcher(text), r = {};
+  const due = dueOf(m); if (due) r.due = due;
+  if (PRI_LOW.some(m.has)) r.pri = 'thap';
+  else if (PRI_HIGH.some(m.has)) r.pri = 'gap';
+  const by = giverOf(m, text); if (by) r.by = by;
+  let ar = best(m, kwList('area'));
+  if (!ar) { let len = 0; for (const a of recent('area', 50)) { const n = keyOf(a).n; if (n >= 4 && n > len && m.has(a)) { ar = a; len = n; } } }
+  if (!ar) { const g = areaGuess(text, by, m.plain); if (g) ar = recent('area', 200).find(x => norm(x) === norm(g)) || g; }
   if (ar) r.area = ar;
   return r;
 }
@@ -573,6 +684,142 @@ function reportText() {
   return L.join('\n');
 }
 
+/* ---------- xuất Excel (.xlsx) ---------- */
+// File .xlsx được tạo ngay trên máy (không cần mạng, không cần thư viện): vài file XML gói trong một file zip.
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+function zip(files, type) {
+  const enc = new TextEncoder(), parts = [], cen = [], d = new Date();
+  const tm = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), dt = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  let off = 0;
+  for (const [name, text] of files) {
+    const nm = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30)), c = new DataView(new ArrayBuffer(46));
+    [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x800, 2], [10, tm, 2], [12, dt, 2], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, nm.length, 2]]
+      .forEach(([o, v, n]) => n === 4 ? h.setUint32(o, v, true) : h.setUint16(o, v, true));
+    [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x800, 2], [12, tm, 2], [14, dt, 2], [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, nm.length, 2], [42, off, 4]]
+      .forEach(([o, v, n]) => n === 4 ? c.setUint32(o, v, true) : c.setUint16(o, v, true));
+    parts.push(h, nm, data); cen.push(c, nm);
+    off += 30 + nm.length + data.length;
+  }
+  const e = new DataView(new ArrayBuffer(22)), size = cen.reduce((s, x) => s + x.byteLength, 0);
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cen, e], { type });
+}
+const xe = s => String(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const colL = i => (i >= 26 ? colL(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + i % 26);
+// kiểu ô: số thứ tự trong styles.xml bên dưới
+const XS = { title: 1, h: 2, t: 3, n: 4, d: 5, late: 6, sec: 7, mute: 8, dlate: 9, para: 10 };
+const XSTYLE = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts>
+<fonts count="6"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="14"/><color rgb="FF262B33"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFB42D1F"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font><font><i/><sz val="10"/><color rgb="FF5C5F66"/><name val="Arial"/></font></fonts>
+<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF262B33"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFD8F5F1"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFC9C8C2"/></left><right style="thin"><color rgb="FFC9C8C2"/></right><top style="thin"><color rgb="FFC9C8C2"/></top><bottom style="thin"><color rgb="FFC9C8C2"/></bottom><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="11">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
+<xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="4" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
+<xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="164" fontId="3" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+const serial = s => (Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 864e5;
+/** Một trang tính. rows: mảng dòng; ô là chữ, số, {d:'yyyy-mm-dd'} hoặc {v, s: kiểu}. */
+function sheetXml(sh) {
+  const R = sh.rows.map((row, r) => {
+    const cells = row.map((x, c) => {
+      const o = x !== null && typeof x === 'object' ? x : { v: x }, v = o.d ? o.d : o.v, ref = colL(c) + (r + 1);
+      let s = XS[o.s] || 0;
+      if (o.d) { if (!isD(o.d)) return s ? `<c r="${ref}" s="${s}"/>` : ''; return `<c r="${ref}" s="${s || XS.d}"><v>${serial(o.d)}</v></c>`; }
+      if (typeof v === 'number') return `<c r="${ref}" s="${s || XS.n}"><v>${v}</v></c>`;
+      if (v === '' || v == null) return s ? `<c r="${ref}" s="${s}"/>` : '';
+      return `<c r="${ref}" t="inlineStr" s="${s}"><is><t xml:space="preserve">${xe(v)}</t></is></c>`;
+    }).join('');
+    const ht = sh.ht && sh.ht[r] ? ` ht="${sh.ht[r]}" customHeight="1"` : '';
+    return `<row r="${r + 1}"${ht}>${cells}</row>`;
+  }).join('');
+  const fz = sh.freeze ? `<pane ySplit="${sh.freeze}" topLeftCell="A${sh.freeze + 1}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A${sh.freeze + 1}" sqref="A${sh.freeze + 1}"/>` : '';
+  const mg = (sh.merge || []).length ? `<mergeCells count="${sh.merge.length}">${sh.merge.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>` : '';
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0">${fz}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${sh.cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${R}</sheetData>${mg}<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+}
+function workbook(sheets) {
+  const n = sheets.length, ns = 'http://schemas.openxmlformats.org/', X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const files = [
+    ['[Content_Types].xml', X + `<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
+    ['_rels/.rels', X + `<Relationships xmlns="${ns}package/2006/relationships"><Relationship Id="rId1" Type="${ns}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', X + `<workbook xmlns="${ns}spreadsheetml/2006/main" xmlns:r="${ns}officeDocument/2006/relationships"><sheets>${sheets.map((s, i) => `<sheet name="${xe(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', X + `<Relationships xmlns="${ns}package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="${ns}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${n + 1}" Type="${ns}officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', XSTYLE],
+    ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s)])
+  ];
+  return zip(files, XLSX);
+}
+const dmy = s => isD(s) ? dm(s) + '/' + s.slice(0, 4) : '';
+const noteLines = t => t.notes.map(n => (n.at ? at2(n.at) + ': ' : '') + n.x).join('\n');
+/** Báo cáo kỳ đang xem → file Excel 3 trang: Tóm tắt, Việc đã xong, Việc còn tồn. */
+function reportXlsx() {
+  const P = calc(), wk = rp.mode === 'week', now = new Date();
+  const H = a => a.map(v => ({ v, s: 'h' })), T = v => ({ v, s: 't' }), N = v => ({ v, s: 'n' });
+  const sec = (v, w) => [{ v, s: 'sec' }, ...Array(w - 1).fill({ v: '', s: 'sec' })];
+  const st = story(P), lines = Math.max(2, Math.ceil(st.length / 95));
+  const tally = (head, list, name) => [H([head, 'Đã xong', 'Còn tồn', 'Cộng']), ...list.map(([k, v]) => [T(name(k)), N(v.x), N(v.t), N(v.x + v.t)])];
+  const sum = [
+    [{ v: 'BÁO CÁO CÔNG VIỆC ' + (wk ? 'TUẦN ' : 'THÁNG ') + P.range, s: 'title' }],
+    [{ v: 'Từ ' + dmy(P.s) + ' đến ' + dmy(P.e) + ' · Xuất từ Sổ việc lúc ' + hm(now) + ' ngày ' + dmy(ymd(now)), s: 'mute' }],
+    [],
+    sec('Tóm tắt', 4),
+    [{ v: st, s: 'para' }],
+    [],
+    H(['Chỉ số', 'Số việc']),
+    [T('Việc mới nhận'), N(P.moi.length)], [T('Đã xong'), N(P.xong.length)], [T('Xong đúng hạn'), N(P.pct)],
+    [T('Còn tồn'), N(P.ton.length)], [P.tre.length ? { v: 'Trong đó trễ hạn', s: 'late' } : T('Trong đó trễ hạn'), N(P.tre.length)],
+    [], ...tally('Loại việc', P.cats, k => CAT[k].n),
+    [], ...tally('Người giao', P.giv, k => k)
+  ];
+  const ht = {}; ht[4] = 15 * lines + 4;
+  const xong = [H(['STT', 'Ngày xong', 'Nội dung', 'Loại việc', 'Người giao', 'Khu vực / thiết bị', 'Hạn', 'Đúng hạn', 'Ngày ghi', 'Ghi chú cập nhật'])]
+    .concat(P.xong.map((t, i) => {
+      const late = t.due && t.done > t.due;
+      return [N(i + 1), { d: t.done }, T(t.t), T(CAT[catOf(t)].n), T(t.by), T(t.area), { d: t.due }, t.due ? (late ? { v: 'Trễ ' + diff(t.due, t.done) + ' ngày', s: 'late' } : N('Đúng hạn')) : N(''), { d: t.created.slice(0, 10) }, T(noteLines(t))];
+    }));
+  const ton = [H(['STT', 'Nội dung', 'Loại việc', 'Người giao', 'Khu vực / thiết bị', 'Ngày ghi', 'Hạn', 'Ưu tiên', 'Trạng thái', 'Tình hình', 'Ghi chú cập nhật'])]
+    .concat(P.ton.map((t, i) => {
+      const late = t.due && t.due < P.cut, ref = P.cut > TODAY ? TODAY : add(P.cut, -1);
+      const how = late ? { v: 'Trễ ' + Math.max(1, diff(t.due, ref)) + ' ngày', s: 'late' } : t.st === 'cho' ? T((WAIT[t.wait] || 'Đang chờ') + (t.waitSince ? ' từ ' + dm(t.waitSince) : '')) : T(t.due ? 'Còn hạn' : 'Chưa đặt hạn');
+      return [N(i + 1), T(t.t), T(CAT[catOf(t)].n), T(t.by), T(t.area), { d: t.created.slice(0, 10) }, { d: t.due, s: late ? 'dlate' : '' }, N(PRI[t.pri]), N(t.st === 'xong' ? 'Xong ' + dm(t.done) : ST[t.st]), how, T(noteLines(t))];
+    }));
+  const blob = workbook([
+    { name: 'Tóm tắt', cols: [30, 12, 12, 12], rows: sum, merge: ['A5:D5'], ht },
+    { name: 'Việc đã xong', cols: [6, 12, 46, 18, 18, 22, 12, 13, 12, 40], rows: xong, freeze: 1 },
+    { name: 'Việc còn tồn', cols: [6, 46, 18, 18, 22, 12, 12, 10, 11, 20, 40], rows: ton, freeze: 1 }
+  ]);
+  const name = 'So-viec_bao-cao-' + (wk ? 'tuan_' + P.s : 'thang_' + P.s.slice(0, 7)) + '.xlsx';
+  return { blob, name, P };
+}
+async function exportXlsx() {
+  if (calc().R.wait.length) return toast('Đang tải dữ liệu lưu trữ, thử lại sau giây lát.');
+  let x;
+  try { x = reportXlsx(); } catch (e) { return toast('Chưa tạo được file Excel.'); }
+  const warn = x.P.R.fail.length ? ' Thiếu dữ liệu lưu trữ năm ' + x.P.R.fail.join(', ') + '.' : '';
+  const file = typeof File === 'function' ? new File([x.blob], x.name, { type: XLSX }) : null;
+  // iPhone: mở bảng Chia sẻ (lưu vào Tệp, gửi Zalo, Mail…). Máy khác: tải file về.
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); if (warn) toast(warn.trim()); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const u = URL.createObjectURL(x.blob), a = document.createElement('a');
+  a.href = u; a.download = x.name; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+  toast('Đã tạo file ' + x.name + '.' + warn);
+}
+
 /* ---------- điều hướng ---------- */
 let tab = 'viec';
 function render() {
@@ -784,7 +1031,7 @@ function drawSheet() {
   <label class="lb" for="f-area">Khu vực / thiết bị</label>
   <input id="f-area" type="text" value="${esc(e.area)}" placeholder="VD: Phòng máy nén, tủ điện DB-02" autocomplete="off">
   <div class="chips mt8">${rc('area')}</div>
-  ${nw ? '' : `<span class="lb">Ảnh hiện trường</span>
+  ${nw ? `<p class="hint">App hay nhận sai một chữ nào đó? Dạy app trong <b>Cài đặt → Từ khoá riêng</b>.</p>` : `<span class="lb">Ảnh hiện trường</span>
   <div class="ph" id="ph"></div>
   <label class="lb" for="f-n">Ghi chú cập nhật</label>
   <div class="nrow"><input id="f-n" type="text" placeholder="VD: đã gọi nhà thầu, hẹn thứ năm" autocomplete="off"><button type="button" class="btn" id="n-add">Thêm</button></div>
@@ -834,7 +1081,7 @@ function commit() {
   const t = (ed.t || '').trim();
   if (!t) { const f = $('#f-t'); f.classList.add('err'); f.focus(); const m = $('#f-err'); m.hidden = false; m.textContent = 'Ghi nội dung việc trước đã.'; m.className = 'hint warn'; return; }
   const isNew = !!ed._new, o = clean({ ...ed, t, by: ed.by.trim(), area: ed.area.trim() });
-  o.cat = o.cat || detect(o.t + ' ' + o.area);
+  o.cat = o.cat || detect(o.t, o.area);
   if (isNew) { o.id = uid(); o.created = stamp().replace(' ', 'T'); o.photos = []; tasks.push(o); }
   else { const i = tasks.findIndex(x => x.id === o.id); if (i >= 0) { o.photos = tasks[i].photos; tasks[i] = o; } else tasks.push(o); }
   change({ op: 'save', task: o });
@@ -899,6 +1146,7 @@ function openSet() {
   $('#st-b').innerHTML = `
   <section class="sg"><h3>Đồng bộ với Google Sheet</h3><p id="st-sync"></p>
    <button type="button" class="btn ghost wide" id="st-now">Đồng bộ ngay</button></section>
+  ${kwHtml()}
   <section class="sg"><h3>Đổi PIN</h3>
    <div class="pinrow">
     <input id="st-old" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="PIN đang dùng" autocomplete="off" aria-label="PIN đang dùng">
@@ -913,6 +1161,53 @@ function openSet() {
    <button type="button" class="btn ghost wide" id="st-url">Đổi link</button></section>
   <p class="meta">Sổ việc ${VER} · Dữ liệu nằm trong Google Sheet “Sổ việc” của bạn.</p>`;
   ov2.hidden = false; lockScroll(true); drawSync();
+}
+/* từ khoá riêng: danh sách + ô thêm mới */
+const kwDraft = { k: '', f: 'area', v: '', cat: 'khac' };
+function kwHtml() {
+  const L = kws.map((x, i) => `<li><span class="kwt"><b>${esc(x.k)}</b> → ${KWF[x.f]}: ${esc(x.f === 'cat' ? CAT[x.v].n : x.v)}</span><button type="button" class="kx" data-kwdel="${i}" aria-label="Xoá từ khoá ${esc(x.k)}">${ic('x')}</button></li>`).join('');
+  return `<section class="sg" id="st-kw"><h3>Từ khoá riêng</h3>
+   <p>Dạy app hiểu cách bạn hay ghi. Câu có từ khoá thì app tự điền loại việc, người giao hoặc khu vực theo ý bạn.</p>
+   ${L ? '<ul class="kwl">' + L + '</ul>' : '<p class="kwe">Chưa có từ khoá nào. Ví dụ: “lò hơi” → Khu vực: Khu lò hơi · “anh Tuấn” → Người giao: Phó giám đốc · “PCCC” → Loại việc: Khác.</p>'}
+   <label class="lb" for="kw-k">Khi câu có chữ</label>
+   <input id="kw-k" type="text" placeholder="VD: lò hơi" autocomplete="off" maxlength="60" value="${esc(kwDraft.k)}">
+   <span class="lb">thì điền</span>
+   <div class="chips" role="group" aria-label="Điền vào">${Object.entries(KWF).map(([k, l]) => `<button type="button" class="chip" data-kwf="${k}" aria-pressed="${kwDraft.f === k}">${l}</button>`).join('')}</div>
+   <div id="kw-vb">${kwVal()}</div>
+   <p class="hint warn" id="kw-err" hidden></p>
+   <button type="button" class="btn ghost wide" id="kw-add">Thêm từ khoá</button>
+   <p class="hint">Có thể sửa nhiều từ khoá cùng lúc trong Google Sheet, trang <b>TuKhoa</b>.</p></section>`;
+}
+function kwVal() {
+  if (kwDraft.f === 'cat') return `<div class="chips mt8" role="group" aria-label="Loại việc">${Object.keys(CAT).map(k => `<button type="button" class="chip c" data-kwc="${k}" aria-pressed="${kwDraft.cat === k}">${tile(k, 'xs')}${CAT[k].n}</button>`).join('')}</div>`;
+  const ph = kwDraft.f === 'by' ? 'Người giao là, VD: Phó giám đốc' : 'Khu vực là, VD: Khu lò hơi';
+  const rc = recent(kwDraft.f, 6).map(v => `<button type="button" class="chip s" data-kwv="${esc(v)}">${esc(v)}</button>`).join('');
+  return `<input id="kw-v" class="mt8" type="text" placeholder="${ph}" aria-label="${ph}" autocomplete="off" maxlength="200" value="${esc(kwDraft.v)}">${rc ? '<div class="chips mt8">' + rc + '</div>' : ''}`;
+}
+function kwRedraw() { const s = $('#st-kw'); if (s) s.outerHTML = kwHtml(); }
+function kwClick(b) {
+  const keep = () => { const k = $('#kw-k'), v = $('#kw-v'); if (k) kwDraft.k = k.value; if (v) kwDraft.v = v.value; };
+  if (b.dataset.kwf) { keep(); if (kwDraft.f !== b.dataset.kwf) kwDraft.v = ''; kwDraft.f = b.dataset.kwf; document.querySelectorAll('[data-kwf]').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.kwf === kwDraft.f))); $('#kw-vb').innerHTML = kwVal(); return; }
+  if (b.dataset.kwc) { kwDraft.cat = b.dataset.kwc; document.querySelectorAll('[data-kwc]').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.kwc === kwDraft.cat))); return; }
+  if (b.dataset.kwv !== undefined) { $('#kw-v').value = b.dataset.kwv; return; }
+  if (b.dataset.kwdel !== undefined) {
+    const i = +b.dataset.kwdel, old = kws.slice(), gone = kws[i]; if (!gone) return;
+    setKw(kws.filter((x, j) => j !== i), true); kwRedraw();
+    toast('Đã xoá từ khoá “' + gone.k + '”.', () => { setKw(old, true); kwRedraw(); });
+    return;
+  }
+  if (b.id === 'kw-add') {
+    keep();
+    const k = kwDraft.k.trim(), v = kwDraft.f === 'cat' ? kwDraft.cat : kwDraft.v.trim(), er = $('#kw-err');
+    const bad = m => { er.hidden = false; er.textContent = m; };
+    if (keyOf(k).n < 2) { bad('Ghi từ khoá trước đã (ít nhất 2 chữ cái).'); return $('#kw-k').focus(); }
+    if (!v) { bad(kwDraft.f === 'by' ? 'Ghi người giao muốn điền.' : 'Ghi khu vực muốn điền.'); return $('#kw-v').focus(); }
+    const same = x => x.f === kwDraft.f && canon(x.k) === canon(k);
+    const had = kws.some(same);
+    setKw([...kws.filter(x => !same(x)), { k, f: kwDraft.f, v }], true);
+    kwDraft.k = ''; kwDraft.v = ''; kwRedraw();
+    toast(had ? 'Đã sửa từ khoá “' + k + '”.' : 'Đã thêm từ khoá “' + k + '”.');
+  }
 }
 function archHtml() {
   const A = archInfo(), Y = +TODAY.slice(0, 4);
@@ -955,6 +1250,7 @@ ov2.addEventListener('click', async e => {
   }
   if (b.id === 'st-url') { closeSet(); return gate('url'); }
   if (b.dataset.arch) return doArchive(b);
+  if (b.closest('#st-kw')) return kwClick(b);
   if (b.id === 'st-pin') {
     const o = $('#st-old').value.trim(), n = $('#st-new').value.trim(), er = $('#st-perr');
     const bad = m => { er.hidden = false; er.textContent = m; };
@@ -969,6 +1265,10 @@ ov2.addEventListener('click', async e => {
       $('#st-old').value = ''; $('#st-new').value = ''; toast('Đã đổi PIN.');
     } catch (err) { bad(err.message); } finally { b.disabled = false; }
   }
+});
+
+ov2.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.target.id === 'kw-k' || e.target.id === 'kw-v')) { e.preventDefault(); kwClick($('#kw-add')); }
 });
 
 /* ---------- màn hình PIN ---------- */
@@ -1090,6 +1390,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.rp) { const [m, o] = b.dataset.rp.split('|'); rp = { mode: m, off: +o }; return show('bc'); }
   if (b.dataset.mode) { rp = { mode: b.dataset.mode, off: 0 }; return renderReport(); }
   if (b.dataset.nav) { rp.off = Math.min(0, rp.off + (+b.dataset.nav)); return renderReport(); }
+  if (b.id === 'xlsx') return exportXlsx();
   if (b.id === 'copy') {
     const txt = reportText();
     try { await navigator.clipboard.writeText(txt); toast('Đã sao chép báo cáo.'); }
@@ -1128,6 +1429,9 @@ setInterval(() => { if (token && outbox.length && !syncing && $('#gate').hidden)
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* không sao, app vẫn chạy khi có mạng */ }); });
 }
+
+// cho bài chạy thử (tests/) gọi thẳng phần hiểu câu gõ
+window.SoViecTest = { parse, detect, today: d => { if (d) TODAY = d; return TODAY; } };
 
 boot();
 })();

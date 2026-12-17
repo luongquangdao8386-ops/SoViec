@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="app.css?v=2.0">
+<link rel="stylesheet" href="app.css?v=3.0">
 </head>
 <body class="lock">
 
@@ -64,7 +64,8 @@
   </div>
   <div id="rp"></div>
   <button type="button" class="btn wide big" id="copy">Sao chép báo cáo</button>
-  <p class="hint">Dán vào Zalo, WeChat hoặc Word để gửi đi.</p>
+  <button type="button" class="btn ghost wide big" id="xlsx"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 12l4 5M14 12l-4 5"/></svg>Xuất Excel</button>
+  <p class="hint">Sao chép để dán vào Zalo, WeChat hoặc Word. Xuất Excel để lưu vào Tệp hoặc gửi file.</p>
   <textarea id="copytxt" rows="12" hidden aria-label="Báo cáo dạng chữ"></textarea>
  </section>
 </main>
@@ -117,7 +118,7 @@
 
 <div id="toast" role="status" hidden></div>
 
-<script src="config.js?v=2.0"></script>
-<script src="app.js?v=2.0"></script>
+<script src="config.js?v=3.0"></script>
+<script src="app.js?v=3.0"></script>
 </body>
 </html>

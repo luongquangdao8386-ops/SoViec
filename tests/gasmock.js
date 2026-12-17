@@ -24,7 +24,8 @@ function makeEnv() {
           setValues(v) { for (let i = 0; i < nr; i++) { data[r - 1 + i] = data[r - 1 + i] || []; for (let j = 0; j < nc; j++) data[r - 1 + i][c - 1 + j] = v[i][j]; } return rg; },
           setValue(v) { return rg.setValues([[v]]); },
           setNumberFormat() { return rg; }, setVerticalAlignment() { return rg; }, setFontWeight() { return rg; },
-          setBackground() { return rg; }, setFontColor() { return rg; }
+          setBackground() { return rg; }, setFontColor() { return rg; },
+          clearContent() { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (data[r - 1 + i]) data[r - 1 + i][c - 1 + j] = ''; return rg; }
         };
         return rg;
       }

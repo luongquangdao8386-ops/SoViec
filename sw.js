@@ -3,7 +3,7 @@
  * dữ liệu việc vẫn do app.js lưu trên máy và gửi lên Google Sheet.
  * Khi đổi app.js / app.css / config.js: tăng số ?v= trong index.html VÀ số VER dưới đây cho khớp.
  */
-const VER = '2.0';
+const VER = '3.0';
 const CACHE = 'soviec-' + VER;
 const FONTS = 'soviec-fonts';
 const SHELL = [
