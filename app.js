@@ -9,12 +9,14 @@
  *          4.1: hỏi lại trước khi đánh dấu xong / chuyển về chưa làm; sửa ngày xong của việc đã xong.
  *          4.2: phần đầu màn hình Việc gọn lại.
  * Phiên 5: song ngữ Việt – Trung (Cài đặt → Ngôn ngữ: Song ngữ / Tiếng Việt / 中文) cho mọi chữ của app, báo cáo,
- *          chữ sao chép và file Excel. Nội dung việc người dùng gõ và Google Sheet giữ nguyên tiếng Việt.
+ *          chữ sao chép và file Excel. Google Sheet giữ nguyên tiếng Việt.
+ *          5.1: nội dung việc, người giao, khu vực, ghi chú được dịch sang tiếng Trung (Google Dịch qua Apps Script,
+ *          lưu ở trang DichTrung, sửa được trong Sheet).
  */
 (() => {
 'use strict';
-const VER = '5.0';
-const LS = { api: 'soviec.api', tok: 'soviec.token', cache: 'soviec.cache', out: 'soviec.outbox', sync: 'soviec.lastSync', arch: 'soviec.arch', pc: 'soviec.photoCache', kw: 'soviec.words', lang: 'soviec.lang' };
+const VER = '5.1';
+const LS = { api: 'soviec.api', tok: 'soviec.token', cache: 'soviec.cache', out: 'soviec.outbox', sync: 'soviec.lastSync', arch: 'soviec.arch', pc: 'soviec.photoCache', kw: 'soviec.words', lang: 'soviec.lang', zh: 'soviec.zh' };
 
 /* ---------- tiện ích ---------- */
 const $ = s => document.querySelector(s);
@@ -50,12 +52,19 @@ const getJ = (k, d) => { try { const v = store.get(k); return v ? JSON.parse(v) 
 /* ---------- song ngữ Việt – Trung (Phiên 5) ----------
  * lang: 'bi' song ngữ (mặc định), 'vi' chỉ tiếng Việt, 'zh' chỉ tiếng Trung. Lưu trên máy (soviec.lang).
  * Chữ cố định tra trong Z (tiếng Việt → tiếng Trung). Chữ có số thì truyền thẳng cả hai: tx(vi, zh).
- * Nội dung việc, người giao, khu vực, ghi chú do bạn gõ: giữ nguyên như đã ghi. Dữ liệu trong Sheet vẫn bằng tiếng Việt. */
+ * Nội dung việc, người giao, khu vực, ghi chú do bạn gõ: Sheet vẫn giữ tiếng Việt; bản dịch tiếng Trung (Phiên 5.1) do
+ * Apps Script nhờ Google Dịch, lưu ở trang DichTrung, trên máy ở ZH (soviec.zh). Hiện bằng own()/uh()/ux(). */
 const LANGS = { bi: 'Song ngữ 双语', vi: 'Tiếng Việt', zh: '中文' };
 let lang = LANGS[store.get(LS.lang)] ? store.get(LS.lang) : 'bi';
 const MISS = new Set();
 const pair = (v, z) => (v && typeof v === 'object' ? v : { v: String(v ?? ''), z: z == null ? (Z[v] ?? null) : String(z) });
-const own = s => ({ v: String(s ?? ''), z: String(s ?? '') });   // chữ bạn tự gõ: giống nhau ở hai thứ tiếng
+/** chữ bạn tự gõ: tiếng Trung lấy từ bản dịch (chưa dịch thì giữ nguyên) */
+let ZH = {};
+const zt = s => (lang === 'vi' ? '' : ZH[String(s ?? '').trim()] || '');
+const own = s => { s = String(s ?? ''); return { v: s, z: zt(s) || s }; };
+const uh = (s, cls) => th(own(s), null, cls);   // HTML
+const ut = s => tx(own(s));                       // chữ thường: “Việt / 中文”
+const ux = s => { const p = own(s); return lang === 'zh' ? p.z : lang === 'bi' && p.z !== p.v ? p.v + '\n' + p.z : p.v; };   // ô Excel: hai dòng
 const pj = (list, sep) => ({ v: list.map(x => pair(x).v).join(sep), z: list.map(x => { const p = pair(x); return p.z ?? p.v; }).join(sep) });
 /** chữ thường (thông báo, tiêu đề, Excel, chữ sao chép): song ngữ thì “tiếng Việt / tiếng Trung” */
 function tx(v, z) {
@@ -165,6 +174,7 @@ function setLang(l) {
   document.body.classList.toggle('bi', l === 'bi');
   staticText();
   for (const id of ['top', 'list', 'rp', 'heroSlot']) { const el = $('#' + id); if (el) el.innerHTML = ''; }   // màn hình đang ẩn vẽ lại khi mở
+  if (l !== 'vi') zhLater();
 }
 // chữ cố định trong index.html: data-t (nội dung), data-tp (placeholder), data-ta (aria-label)
 function staticText() {
@@ -262,6 +272,7 @@ const KWF = { cat: 'Loại việc', by: 'Người giao', area: 'Khu vực' };
 const cleanKw = a => (Array.isArray(a) ? a : []).map(x => ({ k: String((x && x.k) || '').trim().slice(0, 60), f: String((x && x.f) || ''), v: String((x && x.v) || '').trim().slice(0, 200) }))
   .filter(x => x.k && x.v && KWF[x.f] && (x.f !== 'cat' || CAT[x.v]));
 let kws = cleanKw(getJ(LS.kw, []));
+ZH = (o => (o && typeof o === 'object' && !Array.isArray(o) ? o : {}))(getJ(LS.zh, {}));
 const kwList = f => kws.filter(x => x.f === f).map(x => [x.v, [x.k]]);
 // push: gửi cả danh sách lên trang TuKhoa (hàng đợi chỉ giữ bản mới nhất)
 function setKw(list, push) {
@@ -437,6 +448,8 @@ async function sync(pull) {
         applyServer(r.tasks);
         if (Array.isArray(r.archives)) setArch(r.archives);
         if (Array.isArray(r.words) && !outbox.some(o => o.op === 'words')) setKw(r.words);
+        zhOk = Array.isArray(r.zh);   // Code.gs cũ (trước 5.1) không có bản dịch
+        if (zhOk) setZh(r.zh);
       }
       sstate = 'ok'; serr = '';
       lastSync = Date.now(); store.set(LS.sync, String(lastSync));
@@ -451,6 +464,45 @@ async function sync(pull) {
   syncing = null;
   if (pulled || !loaded) render(); else drawSync();
   if (again) { const p = againPull; again = againPull = false; sync(p); }
+  else zhLater();
+}
+
+/* ---------- dịch nội dung việc sang tiếng Trung (Phiên 5.1) ----------
+ * Câu chưa có bản dịch → gửi Apps Script (translate, tối đa 30 câu/lần) → Google Dịch, lưu ở trang DichTrung.
+ * Danh sách bản dịch đầy đủ về cùng list (Sheet là gốc: sửa bản dịch trong Sheet thì app nhận bản sửa).
+ * Chế độ Tiếng Việt không dịch. Code.gs cũ không có translate thì thôi, không báo lỗi. */
+let zhOk = null, zhBusy = false, zhT, zhTried = new Set();
+function setZh(list) {
+  const o = {};
+  for (const r of list) if (Array.isArray(r) && r[0] && r[1]) o[String(r[0]).trim()] = String(r[1]);
+  ZH = o; store.set(LS.zh, JSON.stringify(ZH));
+}
+function zhNeed() {
+  const S = new Set();
+  for (const t of tasks) for (let x of [t.t, t.by, t.area, ...t.notes.map(n => n.x)]) {
+    x = String(x || '').trim();
+    if (x && x.length <= 1000 && !ZH[x] && !zhTried.has(x) && /\p{L}/u.test(x)) S.add(x);
+  }
+  return [...S];
+}
+function zhLater() { clearTimeout(zhT); zhT = setTimeout(zhFill, 500); }
+async function zhFill() {
+  if (lang === 'vi' || zhOk === false || zhBusy || syncing || !token || !apiUrl()) return;
+  let need = zhNeed(), got = false;
+  if (!need.length) return;
+  zhBusy = true;
+  try {
+    while (need.length) {
+      const part = need.slice(0, 30); need = need.slice(30);
+      const r = await call('translate', { texts: part });
+      if (!r.ok) { if (/Không rõ yêu cầu/.test(r.error || '')) zhOk = false; break; }
+      zhOk = true;
+      const m = r.zh && typeof r.zh === 'object' ? r.zh : {};
+      for (const x of part) { if (m[x]) { ZH[x] = String(m[x]); got = true; } else zhTried.add(x); }   // chưa dịch được: thử lại lần mở app sau
+    }
+  } catch (e) { /* mất mạng: lần đồng bộ sau thử lại */ }
+  zhBusy = false;
+  if (got) { store.set(LS.zh, JSON.stringify(ZH)); render(); }
 }
 function syncText() {
   const n = outbox.length, np = outbox.filter(o => o.op === 'photo').length;
@@ -630,15 +682,15 @@ function card(t) {
   if (!x && t.pri === 'gap') B.push(`<span class="b gap">${th('Gấp')}</span>`);
   if (t.st === 'lam') B.push(`<span class="b lam">${th('Đang làm')}</span>`);
   const M = [];
-  if (t.by) M.push(`<span>${ic('user')}${esc(t.by)}</span>`);
-  if (t.area) M.push(`<span>${ic('pin')}${esc(t.area)}</span>`);
+  if (t.by) M.push(`<span>${ic('user')}${uh(t.by)}</span>`);
+  if (t.area) M.push(`<span>${ic('pin')}${uh(t.area)}</span>`);
   if (t.notes.length) M.push(`<span>${ic('note')}${t.notes.length}</span>`);
   const np = t.photos.length + pend(t.id).length;
   if (np) M.push(`<span class="mph">${ic('cam')}${np}</span>`);
   return `<article class="card${x ? ' done' : ''}" data-id="${esc(t.id)}">
   ${tile(catOf(t))}
   <div class="bd" data-act="open" role="button" tabindex="0">
-   <div class="tt">${esc(t.t)}</div>
+   <div class="tt">${uh(t.t, 'b')}</div>
    ${B.length ? '<div class="bdg">' + B.join('') + '</div>' : ''}
    ${M.length ? '<div class="mt">' + M.join('') + '</div>' : ''}
   </div>
@@ -663,13 +715,13 @@ function heroHtml(g) {
   if (!next) return `<div class="hero">${ring}<div><span class="lbl">${th('Tuyệt vời')}</span><p class="ttl">${th('Không còn việc nào tồn')}</p><p class="sub">${th('Có việc mới thì bấm nút + bên dưới.')}</p></div></div>`;
   const why = pair(next.due && next.due < TODAY ? 'Đã trễ hạn' : next.due === TODAY ? 'Đến hạn hôm nay' : 'Việc gần hạn nhất');
   const sub = pj([dueP(next.due), ...(next.area ? [own(next.area)] : [])], ' · ');
-  return `<div class="hero" data-id="${esc(next.id)}">${ring}<div><span class="lbl">${th('Nên làm trước · ' + why.v, '优先处理 · ' + why.z)}</span><p class="ttl">${esc(next.t)}</p><p class="sub">${th(sub)}</p><div class="hb"><button type="button" class="btn w sm" data-act="chk">${th('Đã xong')}</button><button type="button" class="btn o sm" data-act="open">${th('Chi tiết')}</button></div></div></div>`;
+  return `<div class="hero" data-id="${esc(next.id)}">${ring}<div><span class="lbl">${th('Nên làm trước · ' + why.v, '优先处理 · ' + why.z)}</span><p class="ttl">${esc(lang === 'zh' ? own(next.t).z : next.t)}</p>${lang === 'bi' && zt(next.t) ? `<p class="ttz">${esc(zt(next.t))}</p>` : ''}<p class="sub">${th(sub)}</p><div class="hb"><button type="button" class="btn w sm" data-act="chk">${th('Đã xong')}</button><button type="button" class="btn o sm" data-act="open">${th('Chi tiết')}</button></div></div></div>`;
 }
 const tip = (i, c, h, attr) => `<button type="button" class="tip" ${attr}><span class="ti ${c}">${ic(i)}</span><span>${h}</span>${ic('chev', 'mute')}</button>`;
 function tipsHtml() {
   const L = [];
   open().filter(t => t.st === 'cho' && waitDays(t) > 3).sort((a, b) => waitDays(b) - waitDays(a)).slice(0, 2)
-    .forEach(t => { const w = pair(WAIT[t.wait] || 'Đang chờ'), n = waitDays(t); L.push(tip('clock', 'warm', `<b>${th(w.v + ' ' + n + ' ngày:', w.z + n + '天：')}</b> ${esc(t.t)}. ${th('Nên hỏi lại.', '应再询问。')}`, `data-act="open" data-id="${esc(t.id)}"`)); });
+    .forEach(t => { const w = pair(WAIT[t.wait] || 'Đang chờ'), n = waitDays(t); L.push(tip('clock', 'warm', `<b>${th(w.v + ' ' + n + ' ngày:', w.z + n + '天：')}</b> ${uh(t.t)}. ${th('Nên hỏi lại.', '应再询问。')}`, `data-act="open" data-id="${esc(t.id)}"`)); });
   if (tasks.length) {
     const d = pd(TODAY), wd = d.getDay(), day = d.getDate(), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
     if (wd === 6 || wd === 0) L.push(tip('chart', 'cool', thr('<b>Báo cáo tuần này</b> đã sẵn sàng', '<b>本周报告</b>已就绪'), 'data-rp="week|0"'));
@@ -695,7 +747,7 @@ function renderViec() {
   $('#h1').innerHTML = need ? th('Hôm nay cần xử lý ' + need + ' việc', '今天需处理' + need + '项工作', 'b') : th(op ? 'Hôm nay không có việc đến hạn' : tasks.length ? 'Đã xong hết việc' : 'Sổ việc còn trống', null, 'b');
   if (q) {
     $('#top').innerHTML = ''; $('#heroSlot').innerHTML = '';
-    const r = tasks.filter(t => norm([t.t, t.by, t.area, CAT[catOf(t)].n, ...t.notes.map(n => n.x)].join(' ')).includes(q)).sort((a, b) => (a.st === 'xong') - (b.st === 'xong') || sortT(a, b));
+    const r = tasks.filter(t => norm([t.t, t.by, t.area, CAT[catOf(t)].n, ...t.notes.map(n => n.x), ...[t.t, t.by, t.area].map(x => ZH[String(x || '').trim()] || '')].join(' ')).includes(q)).sort((a, b) => (a.st === 'xong') - (b.st === 'xong') || sortT(a, b));
     $('#list').innerHTML = sec('kq', th('Kết quả tìm · ' + r.length, '搜索结果 · ' + r.length), r.map(card).join('') || `<p class="empty">${th('Không thấy việc nào khớp.')}</p>`);
     return;
   }
@@ -780,13 +832,13 @@ function calc() {
   return { s, e, label, range, rz, moi, xong, ton, tre, pct, cats, giv, mc: mx(cats), mg: mx(giv), cut, R };
 }
 const NOBY = 'Chưa ghi người giao';
-const byT = k => k === NOBY ? tx(k) : k;
+const byT = k => k === NOBY ? tx(k) : ut(k);
 /** tình hình việc còn tồn: { v: tiếng Việt, z: tiếng Trung } */
 function tonStatus(t, cut) {
   const p = [];
   if (t.st === 'cho') p.push(pair(WAIT[t.wait] || 'Đang chờ')); else if (t.st === 'lam') p.push(pair('Đang làm'));
   p.push(t.due ? (t.due < cut ? pair('Trễ hạn ' + dm(t.due), '逾期 ' + dm(t.due)) : pair('Hạn ' + dm(t.due), '期限 ' + dm(t.due))) : pair('Chưa đặt hạn'));
-  if (t.by) p.push(own(byT(t.by)));
+  if (t.by) p.push(own(t.by));
   return pj(p, ' · ');
 }
 /** đoạn tóm tắt tự viết, cả hai thứ tiếng */
@@ -836,9 +888,9 @@ function renderReport() {
  ${P.cats.length ? `<h3>${th('Theo loại việc')}</h3>` + P.cats.map(([k, v]) => barRow(tile(k, 'sm'), catT(k), v, P.mc)).join('') : ''}
  ${P.giv.length ? `<h3>${th('Theo người giao')}</h3>` + P.giv.map(([k, v]) => barRow(`<span class="tile sm" style="--c:#5a6478;--cd:#a3adc2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${I.user}"/></svg></span>`, byT(k), v, P.mg)).join('') : ''}
  <h3>${th('Việc đã xong')} · ${P.xong.length}</h3>
- ${P.xong.length ? '<ul class="rl">' + P.xong.map(t => `<li ${li(t)}>${tile(catOf(t), 'sm')}<span>${esc(t.t)}<small>${esc([dm(t.done), t.by].filter(Boolean).join(' · '))}</small></span></li>`).join('') + '</ul>' : `<p class="empty">${th('Chưa có việc nào xong trong kỳ này.')}</p>`}
+ ${P.xong.length ? '<ul class="rl">' + P.xong.map(t => `<li ${li(t)}>${tile(catOf(t), 'sm')}<span>${uh(t.t, 'b')}<small>${esc([dm(t.done), t.by && ut(t.by)].filter(Boolean).join(' · '))}</small></span></li>`).join('') + '</ul>' : `<p class="empty">${th('Chưa có việc nào xong trong kỳ này.')}</p>`}
  <h3>${th('Việc còn tồn')} · ${P.ton.length}</h3>
- ${P.ton.length ? '<ul class="rl">' + P.ton.map(t => `<li ${li(t)}>${tile(catOf(t), 'sm')}<span>${esc(t.t)}<small class="${t.due && t.due < P.cut ? 'warn' : ''}">${esc(tx(tonStatus(t, P.cut)))}</small></span></li>`).join('') + '</ul>' : `<p class="empty">${th('Không còn việc tồn.')}</p>`}`;
+ ${P.ton.length ? '<ul class="rl">' + P.ton.map(t => `<li ${li(t)}>${tile(catOf(t), 'sm')}<span>${uh(t.t, 'b')}<small class="${t.due && t.due < P.cut ? 'warn' : ''}">${esc(tx(tonStatus(t, P.cut)))}</small></span></li>`).join('') + '</ul>' : `<p class="empty">${th('Không còn việc tồn.')}</p>`}`;
   $('#copytxt').hidden = true;
 }
 const titleP = P => rp.mode === 'week' ? pair('BÁO CÁO CÔNG VIỆC TUẦN ' + P.range, '工作周报 ' + P.rz) : pair('BÁO CÁO CÔNG VIỆC THÁNG ' + P.range, P.rz + '工作月报');
@@ -850,10 +902,12 @@ function reportText() {
   L.push('- ' + tx('Đã xong') + ': ' + P.xong.length + (P.pct !== '—' ? ' (' + tx('đúng hạn', '按期') + ' ' + P.pct + ')' : ''));
   L.push('- ' + tx('Còn tồn') + ': ' + P.ton.length + (P.tre.length ? ' (' + tx('trễ hạn', '逾期') + ' ' + P.tre.length + ')' : ''), '');
   L.push('I. ' + tx('VIỆC ĐÃ XONG', '已完成工作'));
-  P.xong.forEach((t, i) => L.push((i + 1) + '. ' + dm(t.done) + ' – ' + t.t + (t.by ? ' (' + t.by + ')' : '')));
+  // song ngữ: dòng việc tiếng Việt, bản dịch tiếng Trung xuống dòng ngay dưới
+  const tl = t => lang === 'zh' ? own(t.t).z : t.t, tz = t => lang === 'bi' && zt(t.t) ? '\n    ' + zt(t.t) : '';
+  P.xong.forEach((t, i) => L.push((i + 1) + '. ' + dm(t.done) + ' – ' + tl(t) + (t.by ? ' (' + ut(t.by) + ')' : '') + tz(t)));
   if (!P.xong.length) L.push(tx('Không có.'));
   L.push('', 'II. ' + tx('VIỆC CÒN TỒN', '未完成工作'));
-  P.ton.forEach((t, i) => L.push((i + 1) + '. ' + t.t + ' – ' + tx(tonStatus(t, P.cut))));
+  P.ton.forEach((t, i) => L.push((i + 1) + '. ' + tl(t) + ' – ' + tx(tonStatus(t, P.cut)) + tz(t)));
   if (!P.ton.length) L.push(tx('Không có.'));
   return L.join('\n');
 }
@@ -937,7 +991,7 @@ function workbook(sheets) {
   return zip(files, XLSX);
 }
 const dmy = s => isD(s) ? dm(s) + '/' + s.slice(0, 4) : '';
-const noteLines = t => t.notes.map(n => (n.at ? at2(n.at) + ': ' : '') + n.x).join('\n');
+const noteLines = t => t.notes.map(n => (n.at ? at2(n.at) + ': ' : '') + ux(n.x)).join('\n');
 /** Báo cáo kỳ đang xem → file Excel 3 trang: Tóm tắt, Việc đã xong, Việc còn tồn. */
 function reportXlsx() {
   const P = calc(), wk = rp.mode === 'week', now = new Date();
@@ -958,7 +1012,7 @@ function reportXlsx() {
     [T(tx('Việc mới nhận')), N(P.moi.length)], [T(tx('Đã xong')), N(P.xong.length)], [T(tx('Xong đúng hạn')), N(P.pct)],
     [T(tx('Còn tồn')), N(P.ton.length)], [P.tre.length ? { v: tx('Trong đó trễ hạn'), s: 'late' } : T(tx('Trong đó trễ hạn')), N(P.tre.length)],
     [], ...tally('Loại việc', P.cats, catT),
-    [], ...tally('Người giao', P.giv, byT)
+    [], ...tally('Người giao', P.giv, k => k === NOBY ? tx(k) : ux(k))
   ];
   const ht = {}; ht[4] = 15 * lines + 4;
   if (lang === 'bi') ht[6] = ht[13] = ht[14 + P.cats.length + 1] = 30;
@@ -966,13 +1020,13 @@ function reportXlsx() {
   const xong = [H(['STT', 'Ngày xong', 'Nội dung', 'Loại việc', 'Người giao', 'Khu vực / thiết bị', 'Hạn', 'Đúng hạn', 'Ngày ghi', 'Ghi chú cập nhật'])]
     .concat(P.xong.map((t, i) => {
       const late = t.due && t.done > t.due, n = diff(t.due, t.done);
-      return [N(i + 1), { d: t.done }, T(t.t), T(catT(catOf(t))), T(t.by), T(t.area), { d: t.due }, t.due ? (late ? late1('Trễ ' + n + ' ngày', '逾期' + n + '天') : N(tx('Đúng hạn'))) : N(''), { d: t.created.slice(0, 10) }, T(noteLines(t))];
+      return [N(i + 1), { d: t.done }, T(ux(t.t)), T(catT(catOf(t))), T(ux(t.by)), T(ux(t.area)), { d: t.due }, t.due ? (late ? late1('Trễ ' + n + ' ngày', '逾期' + n + '天') : N(tx('Đúng hạn'))) : N(''), { d: t.created.slice(0, 10) }, T(noteLines(t))];
     }));
   const ton = [H(['STT', 'Nội dung', 'Loại việc', 'Người giao', 'Khu vực / thiết bị', 'Ngày ghi', 'Hạn', 'Ưu tiên', 'Trạng thái', 'Tình hình', 'Ghi chú cập nhật'])]
     .concat(P.ton.map((t, i) => {
       const late = t.due && t.due < P.cut, ref = P.cut > TODAY ? TODAY : add(P.cut, -1), n = late ? Math.max(1, diff(t.due, ref)) : 0, w = pair(WAIT[t.wait] || 'Đang chờ');
       const how = late ? late1('Trễ ' + n + ' ngày', '逾期' + n + '天') : t.st === 'cho' ? T(tx(w.v + (t.waitSince ? ' từ ' + dm(t.waitSince) : ''), (t.waitSince ? dm(t.waitSince) + '起' : '') + w.z)) : T(tx(t.due ? 'Còn hạn' : 'Chưa đặt hạn'));
-      return [N(i + 1), T(t.t), T(catT(catOf(t))), T(t.by), T(t.area), { d: t.created.slice(0, 10) }, { d: t.due, s: late ? 'dlate' : '' }, N(tx(PRI[t.pri])), N(t.st === 'xong' ? tx('Xong ' + dm(t.done), dm(t.done) + '完成') : tx(ST[t.st])), how, T(noteLines(t))];
+      return [N(i + 1), T(ux(t.t)), T(catT(catOf(t))), T(ux(t.by)), T(ux(t.area)), { d: t.created.slice(0, 10) }, { d: t.due, s: late ? 'dlate' : '' }, N(tx(PRI[t.pri])), N(t.st === 'xong' ? tx('Xong ' + dm(t.done), dm(t.done) + '完成') : tx(ST[t.st])), how, T(noteLines(t))];
     }));
   const sn = (v, z) => lang === 'vi' ? v : lang === 'zh' ? z : v + ' ' + z;   // tên trang: không được có dấu “/”
   const hr = lang === 'bi' ? { 0: 32 } : undefined;
@@ -1191,7 +1245,7 @@ function recent(f, n) {
 // nút chọn nhanh: hay dùng gần đây, thêm người giao / khu vực hay gặp (FAV) chưa có trong đó
 const favs = f => { const r = recent(f); for (const v of FAV[f] || []) if (!r.some(x => canon(x) === canon(v))) r.push(v); return r; };
 const chip = (g, k, l) => `<button type="button" class="chip" data-g="${g}" data-k="${k}" aria-pressed="false">${th(l)}</button>`;
-const notesHtml = () => ed.notes.map(n => `<li>${esc(n.x)}${n.at ? '<small>' + esc(at2(n.at)) + '</small>' : ''}</li>`).join('');
+const notesHtml = () => ed.notes.map(n => `<li>${uh(n.x, 'b')}${n.at ? '<small>' + esc(at2(n.at)) + '</small>' : ''}</li>`).join('');
 const DEF = { due: () => add(TODAY, 3), pri: () => 'thuong', by: () => '', area: () => '' };
 function lockScroll(on) { document.body.classList.toggle('lock', on || !$('#ov').hidden || !$('#ov2').hidden || !$('#cf').hidden || !$('#gate').hidden || !$('#pv').hidden); }
 function openSheet(id) {
@@ -1215,6 +1269,7 @@ function drawSheet() {
   const meta = pj([e.created ? pair('Ghi lúc ' + at2(e.created.replace('T', ' ')), '记录于 ' + at2(e.created.replace('T', ' '))) : pair('Ghi trực tiếp trong Google Sheet'), ...(e.done ? [pair('Xong ' + dm(e.done), dm(e.done) + '完成')] : [])], ' · ');
   $('#sh-b').innerHTML = `
  <textarea id="f-t" rows="${nw ? 3 : 2}" placeholder="${esc(tx('Việc gì cần làm?'))}" aria-label="${esc(tx('Nội dung việc'))}">${esc(e.t)}</textarea>
+ ${!nw && zt(e.t) ? `<p class="hint zhv" id="f-zh">${esc('中文：' + zt(e.t))}</p>` : ''}
  ${nw ? `<p class="hint" id="f-err">${th('Gõ hoặc bấm micro trên bàn phím để nói, ví dụ: “Thay đèn kho thành phẩm mai gấp, quản đốc giao”. App tự nhận ra hạn, mức gấp, người giao, khu vực và loại việc.', '可打字或点键盘上的麦克风说话（请用越南语），例如：“Thay đèn kho thành phẩm mai gấp, quản đốc giao”。应用会自动识别期限、紧急程度、交办人、区域和类别。', 'b')}</p>
  <div class="sum" id="sum"></div>
  <div class="ph" id="ph"></div>

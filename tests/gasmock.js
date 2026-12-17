@@ -1,6 +1,12 @@
 // Giả lập Apps Script + Google Sheet để chạy Code.gs trong Node (không cần Google)
 const fs = require('fs'), vm = require('vm'), crypto = require('crypto');
 
+// Google Dịch giả lập: vài câu có bản dịch thật (cho ảnh chụp dễ xem), câu khác thì 〔…〕
+const ZHD = {
+  'Kiểm tra máy nén khí số 2 kêu to': '检查2号空压机噪音大', 'Phòng máy nén': '空压机房', 'Phó giám đốc': '副总经理',
+  'Quản đốc xưởng': '车间主任', 'Khu lò hơi': '锅炉区', 'Đo cách điện động cơ bơm số 2': '测量2号泵电机绝缘',
+  'Kho thành phẩm': '成品仓库', 'Thay đèn kho thành phẩm': '更换成品仓库灯', 'Nhà ăn': '食堂', 'Phòng QA': '质检部'
+};
 function makeEnv() {
   const sheets = {};
   const props = {};
@@ -73,6 +79,7 @@ function makeEnv() {
     console,
     SpreadsheetApp: { getActive: () => ss },
     DriveApp, Logger: { log() {} },
+    LanguageApp: { translate: (s, a, b) => { if (/LỖI DỊCH/.test(s)) throw new Error('Service invoked too many times'); return ZHD[s] || '〔' + s + '〕'; } },
     PropertiesService: { getScriptProperties: () => ({
       getProperty: k => (k in props ? props[k] : null),
       setProperty: (k, v) => { props[k] = String(v); },
@@ -95,7 +102,7 @@ function makeEnv() {
   };
   vm.createContext(ctx);
   const code = fs.readFileSync(process.env.CODE_GS || require('path').join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
-  vm.runInContext(code + '\n;this.__api={doPost,doGet,setup,resetPin,luuTruNamCu,COLS};', ctx);
+  vm.runInContext(code + '\n;this.__api={doPost,doGet,setup,resetPin,luuTruNamCu,COLS,thuDich:typeof thuDich=="function"?thuDich:null};', ctx);
   const api = ctx.__api;
   return {
     api, props, cache, sheets, drive, ss,

@@ -17,7 +17,7 @@ Sổ ghi việc phát sinh hằng ngày cho người quản lý cơ điện. Ch�
 |---|---|
 | Giao diện | GitHub Pages: `https://luongquangdao8386-ops.github.io/SoViec/` |
 | Máy chủ | Apps Script gắn với Google Sheet “Sổ việc” (file `apps-script/Code.gs`) |
-| Dữ liệu | Google Sheet “Sổ việc”, trang `Viec` (việc đã lưu trữ: `LuuTru_<năm>`, từ khoá riêng: `TuKhoa`) |
+| Dữ liệu | Google Sheet “Sổ việc”, trang `Viec` (việc đã lưu trữ: `LuuTru_<năm>`, từ khoá riêng: `TuKhoa`, bản dịch tiếng Trung: `DichTrung`) |
 | Ảnh | Google Drive, thư mục `Sổ việc – Ảnh` |
 
 Mỗi thay đổi được lưu ngay trên máy rồi gửi lên Sheet. Nếu đang mất mạng, app giữ lại và tự gửi khi có mạng.
@@ -37,6 +37,18 @@ Mỗi thay đổi được lưu ngay trên máy rồi gửi lên Sheet. Nếu đ
 
 Khi sửa `Code.gs` về sau: **Triển khai → Quản lý bài triển khai** (Manage deployments) → biểu tượng bút chì → Phiên bản: **Phiên bản mới** (New version) → **Triển khai**. Làm như vậy thì link `/exec` giữ nguyên.
 
+## Cập nhật lên bản 5.1 (dịch nội dung việc sang tiếng Trung)
+
+Bản 5.1 dịch cả **nội dung việc, người giao, khu vực, ghi chú** sang tiếng Trung bằng Google Dịch. Lần này **phải dán lại Apps Script**:
+
+1. Mở Google Sheet “Sổ việc” → **Tiện ích mở rộng → Apps Script** (Extensions → Apps Script).
+2. Mở link <https://raw.githubusercontent.com/luongquangdao8386-ops/SoViec/main/apps-script/Code.gs> → Ctrl+A, Ctrl+C. Trong `Code.gs` xoá hết, dán vào, bấm **Lưu** (biểu tượng đĩa).
+3. Ở thanh trên cùng chọn hàm **thuDich** → **Chạy** (Run). Nếu Google hỏi quyền: **Xem xét quyền → chọn tài khoản → Nâng cao → Đi tới Sổ việc → Cho phép**. Ở **Nhật ký thực thi** (Execution log) thấy một dòng chữ Trung là được.
+4. **Triển khai → Quản lý bài triển khai** (Deploy → Manage deployments) → biểu tượng bút chì → Phiên bản: **Phiên bản mới** (New version) → **Triển khai** (Deploy). Link `/exec` giữ nguyên.
+5. Chờ khoảng 10 phút, đóng hẳn app trên iPhone rồi mở lại. **Cài đặt** thấy “Sổ việc 5.1” là xong. Lần mở đầu app dịch các việc đang có (vài giây), xong thì bản dịch hiện dưới mỗi việc.
+
+Bản dịch nằm ở trang mới **DichTrung** trong Sheet (cột Tiếng Việt · 中文). Google dịch sai từ chuyên ngành thì sửa thẳng cột 中文, lần mở app sau sẽ thấy. Trang **Viec** không đổi.
+
 ## Cập nhật lên Phiên 5 (song ngữ Việt – Trung)
 
 Phiên 5 chỉ sửa giao diện (GitHub Pages), **không phải dán lại Apps Script**.
@@ -48,7 +60,7 @@ Phiên 5 chỉ sửa giao diện (GitHub Pages), **không phải dán lại Apps
 Có gì mới:
 - **Cài đặt → Ngôn ngữ · 语言**: **Song ngữ 双语** (mặc định), **Tiếng Việt**, **中文**. Màn hình nhập PIN cũng có nút đổi.
 - Song ngữ áp cho mọi chữ của app, báo cáo trên màn hình, chữ **Sao chép** (dán Zalo/WeChat) và file **Excel** (tên trang, tiêu đề cột, loại việc, tình hình…).
-- Nội dung việc, người giao, khu vực, ghi chú giữ nguyên như bạn gõ. Google Sheet vẫn ghi tiếng Việt như cũ.
+- Google Sheet vẫn ghi tiếng Việt như cũ. (Bản 5.1 dịch thêm nội dung việc, xem mục trên.)
 - Gõ hoặc nói câu ghi việc vẫn dùng tiếng Việt để app tự nhận ra hạn, người giao, khu vực.
 
 ## Cập nhật lên Phiên 4

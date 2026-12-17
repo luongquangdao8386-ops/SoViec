@@ -536,7 +536,7 @@ print(json.dumps(o, ensure_ascii=False))`;
   assert.deepStrictEqual(X.names, ['Tóm tắt 摘要', 'Việc đã xong 已完成', 'Việc còn tồn 未完成']);
   assert(/^BÁO CÁO CÔNG VIỆC THÁNG \d+\/\d{4} \/ \d{4}年\d+月工作月报$/.test(X.title), X.title);
   assert.strictEqual(X.th[1], 'Nội dung\n内容'); assert(/\n已完成/.test(X.story), 'tóm tắt có tiếng Trung');
-  assert(X.rows.some(r => /camera lò hơi/.test(r[1]) && r[2] === 'Điện / 电气' && r[3] === 'Phó giám đốc'));
+  assert(X.rows.some(r => /camera lò hơi/.test(r[1]) && r[2] === 'Điện / 电气' && r[3] === 'Phó giám đốc\n副总经理'), 'người giao có bản dịch');
   assert.strictEqual(X.kpi['Đã xong'], nDone); assert.strictEqual(X.xn, nDone);
   assert.strictEqual(X.kpi['Còn tồn'], nTon); assert.strictEqual(X.tn, nTon);
   assert(X.story && X.story.length > 10);
@@ -589,6 +589,39 @@ print(json.dumps(o, ensure_ascii=False))`;
   assert.deepStrictEqual(miss, []);
   await page.click('[data-tab=viec]');
 
+  // 26. (Phiên 5.1) dịch nội dung việc sang tiếng Trung: Apps Script nhờ Google Dịch, lưu trang DichTrung
+  const KT = 'Kiểm tra máy nén khí số 2 kêu to';
+  await page.waitForFunction(t => [...document.querySelectorAll('.card .tt')].some(e => e.textContent.startsWith(t) && /检查/.test(e.textContent)), KT, { timeout: 10000 });
+  const dz = E.sheets.DichTrung.data; console.log('DichTrung:', dz.length - 1, 'dòng', JSON.stringify(dz.slice(0, 4)));
+  assert.deepStrictEqual(dz[0], ['Tiếng Việt', '中文']);
+  assert(dz.some(r => r[0] === KT && r[1] === '检查2号空压机噪音大') && dz.some(r => r[0] === 'Phòng máy nén'), 'nội dung và khu vực được dịch');
+  assert.strictEqual(new Set(dz.map(r => r[0])).size, dz.length, 'không ghi trùng');
+  assert(/检查2号空压机噪音大/.test(await page.textContent('#heroSlot')), 'ô Nên làm trước có bản dịch');
+  // sửa bản dịch trong Sheet → mở lại app thì thấy bản sửa
+  dz[dz.findIndex(r => r[0] === KT)][1] = '检查二号空压机异响';
+  await page.reload(); await page.waitForSelector('#gate', { state: 'hidden' });
+  await page.waitForFunction(() => /检查二号空压机异响/.test(document.querySelector('#list').textContent), null, { timeout: 10000 });
+  await shot('26a-viec-dich-trung');
+  await page.click(`.card:has-text("${KT}") .bd`); await page.waitForSelector('#f-zh');
+  assert.strictEqual(await page.textContent('#f-zh'), '中文：检查二号空压机异响');
+  await shot('26b-chi-tiet-dich'); await page.click('#sh-x');
+  await page.click('#sbtn'); await page.fill('#q', '空压机'); await sleep(200);
+  assert(/检查二号空压机异响/.test(await page.textContent('#list')), 'tìm được bằng chữ Trung');
+  await page.click('#sbtn'); await sleep(100);
+  // báo cáo: chữ sao chép và Excel có bản dịch
+  await page.click('[data-tab=bc]'); await page.waitForFunction(() => !document.querySelector('#rp .hint'));
+  const tbz = await copyText();
+  assert(tbz.includes(KT) && tbz.includes('\n    检查二号空压机异响'), 'chữ sao chép có dòng tiếng Trung');
+  const XB = JSON.parse(execFileSync('python3', ['-c', py, await xl()], { encoding: 'utf8' }));
+  assert(XB.rows.some(r => r[1] === KT + '\n检查二号空压机异响'), 'Excel: nội dung hai dòng');
+  await setL('zh'); await page.click('[data-tab=viec]'); await sleep(300);
+  const lz = await page.textContent('#app');
+  assert(/检查二号空压机异响/.test(lz) && !lz.includes(KT), 'chế độ 中文: chỉ bản dịch');
+  await shot('26c-viec-chi-tieng-trung');
+  await setL('vi'); await sleep(200);
+  { const at = await page.innerText('#app'); const ci = at.search(/[\u4e00-\u9fff]/); assert(ci < 0 && at.includes(KT), 'chế độ Tiếng Việt: không hiện bản dịch: ' + at.slice(Math.max(0, ci - 60), ci + 30) + ' | ' + at.includes(KT)); }
+  await setL('bi'); await page.click('[data-tab=viec]');
+
   // 13. giao diện tối
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('11-toi');
@@ -603,6 +636,7 @@ print(json.dumps(o, ensure_ascii=False))`;
   const OLD = path.join(OUT, 'Code-phien2.gs');
   fs.writeFileSync(OLD, execFileSync('git', ['show', '502a86a:apps-script/Code.gs'], { cwd: ROOT, encoding: 'utf8' }));
   process.env.CODE_GS = OLD; E = makeEnv(); delete process.env.CODE_GS;
+  calls = [];
   await page.evaluate(() => { localStorage.clear(); });
   await page.evaluate(() => new Promise(ok => { const r = indexedDB.deleteDatabase('soviec'); r.onsuccess = r.onerror = r.onblocked = () => ok(); }));
   await page.reload(); await page.waitForSelector('#g-in'); await page.fill('#g-in', API); await page.click('#g-go');
@@ -618,10 +652,14 @@ print(json.dumps(o, ensure_ascii=False))`;
   const st23 = await page.textContent('#sync'); console.log('old Code.gs:', st23);
   assert(/Còn 1 thay đổi/.test(st23) && /saveWords/.test(st23));
   // cập nhật Code.gs (giữ nguyên dữ liệu Sheet) → từ khoá tự gửi lên
+  assert(!calls.includes('translate'), 'Code.gs cũ: không gọi dịch');
   const keep = E; E = makeEnv(); Object.assign(E.sheets, keep.sheets); Object.assign(E.props, keep.props); Object.assign(E.drive, keep.drive);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.waitForFunction(() => /Đã đồng bộ/.test(document.querySelector('#sync').textContent), null, { timeout: 15000 });
   assert.deepStrictEqual(E.sheets.TuKhoa.data[1], ['lò hơi', 'Khu vực', 'Khu lò hơi']);
+  // Code.gs cũ không có bản dịch: app không gọi translate; cập nhật Code.gs thì việc mới được dịch
+  await page.waitForFunction(() => /〔Kiểm tra van an toàn lò hơi hôm nay〕/.test(document.querySelector('#list').textContent), null, { timeout: 10000 });
+  assert(E.sheets.DichTrung.data.some(r => r[0] === 'Kiểm tra van an toàn lò hơi hôm nay'));
 
   console.log('sheet rows:', rows().length, 'api calls:', calls.length);
   console.log('ERRORS:', JSON.stringify(errors));

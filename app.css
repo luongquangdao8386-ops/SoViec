@@ -278,6 +278,10 @@ main{position:relative;margin-top:-24px;background:var(--bg);border-radius:24px 
 h1 .zh.zb{font-size:.68em;font-weight:700;opacity:.8;margin-top:2px}
 .btn .zh,.chip .zh,.f .zh,.sc .zh,.seg .zh,.tab .zh,.b .zh{opacity:.75}
 .hint .zh.zb{margin-top:4px}
+.tt .zh.zb{font-size:.86em;font-weight:500;color:var(--mute);opacity:1;margin-top:2px}
+.rl .zh.zb,.notes .zh.zb{font-size:.9em;color:var(--mute);opacity:1}
+.ttz{font-size:13px;opacity:.72;margin:0 0 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zhv{margin-top:6px}
 .tab .zh{display:block;margin:0;font-size:10px;line-height:1.1}
 .glang{display:flex;justify-content:center;gap:6px;margin-top:18px;flex-wrap:wrap}
 .glang button{background:rgba(255,255,255,.1);border:0;color:inherit;border-radius:999px;padding:7px 12px;font-size:14px}

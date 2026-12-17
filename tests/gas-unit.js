@@ -154,7 +154,7 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.from('fake-jpeg-bytes-' + 'x'.rep
 /* ================= Phiên 3: từ khoá riêng (trang TuKhoa) ================= */
 {
   const W = makeEnv(); let r = W.post({ action: 'setPin', pin: '333333' }); const tw = r.token;
-  r = W.post({ action: 'status' }); assert.strictEqual(r.version, 3);
+  r = W.post({ action: 'status' }); assert.strictEqual(r.version, 4);
   r = W.post({ action: 'list', token: tw }); assert(r.ok); assert.deepStrictEqual(r.words, [], 'chưa có trang TuKhoa');
   assert(!W.sheets.TuKhoa, 'chỉ tạo trang khi có từ khoá');
   r = W.post({ action: 'saveWords', token: tw, words: [
@@ -186,5 +186,36 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.from('fake-jpeg-bytes-' + 'x'.rep
   r = W.post({ action: 'saveWords', token: 'x', words: [] }); assert(r.auth);
   // trang Viec không bị đụng tới
   assert.strictEqual(W.sheet().data[0].length, 15);
+}
+/* ================= Phiên 5.1: dịch tiếng Trung (trang DichTrung) ================= */
+{
+  const D = makeEnv(); let r = D.post({ action: 'setPin', pin: '444444' }); const td = r.token;
+  r = D.post({ action: 'list', token: td }); assert(r.ok); assert.deepStrictEqual(r.zh, []); assert(!D.sheets.DichTrung, 'chưa dịch thì chưa tạo trang');
+  r = D.post({ action: 'translate', token: 'x', texts: ['a'] }); assert(r.auth);
+  r = D.post({ action: 'translate', token: td, texts: 'x' }); assert(!r.ok && r.bad);
+  r = D.post({ action: 'translate', token: td, texts: [] }); assert(r.ok); assert(!D.sheets.DichTrung);
+  r = D.post({ action: 'translate', token: td, texts: ['Thay đèn kho', ' Thay đèn kho ', '', null, '=SUM(A1)', 'Phòng điện'] });
+  assert(r.ok); assert.deepStrictEqual(r.zh, { 'Thay đèn kho': '〔Thay đèn kho〕', '=SUM(A1)': '〔=SUM(A1)〕', 'Phòng điện': '〔Phòng điện〕' });
+  const dt = D.sheets.DichTrung.data;
+  assert.deepStrictEqual(dt[0], ['Tiếng Việt', '中文']);
+  assert.deepStrictEqual(dt[2], ["'=SUM(A1)", '〔=SUM(A1)〕'], 'chặn công thức');
+  assert.strictEqual(D.sheets.DichTrung.getLastRow(), 4);
+  // câu đã dịch thì lấy lại, không ghi trùng; người dùng sửa bản dịch trong Sheet thì app nhận bản sửa
+  dt[1][1] = '更换仓库灯';
+  r = D.post({ action: 'translate', token: td, texts: ['Thay đèn kho', 'Sửa bơm'] });
+  assert.deepStrictEqual(r.zh, { 'Thay đèn kho': '更换仓库灯', 'Sửa bơm': '〔Sửa bơm〕' });
+  assert.strictEqual(D.sheets.DichTrung.getLastRow(), 5);
+  r = D.post({ action: 'list', token: td });
+  assert.deepStrictEqual(r.zh, [['Thay đèn kho', '更换仓库灯'], ['=SUM(A1)', '〔=SUM(A1)〕'], ['Phòng điện', '〔Phòng điện〕'], ['Sửa bơm', '〔Sửa bơm〕']]);
+  // Google Dịch hết lượt giữa chừng: giữ câu đã dịch, câu sau để lần sau
+  r = D.post({ action: 'translate', token: td, texts: ['Câu một', 'LỖI DỊCH', 'Câu ba'] });
+  assert(r.ok); assert.deepStrictEqual(r.zh, { 'Câu một': '〔Câu một〕' });
+  r = D.post({ action: 'translate', token: td, texts: ['LỖI DỊCH'] }); assert(!r.ok && !r.bad && /Google Dịch/.test(r.error));
+  // tối đa 30 câu một lần, câu dài cắt 1000 chữ
+  r = D.post({ action: 'translate', token: td, texts: Array.from({ length: 40 }, (_, i) => 'Việc ' + i) });
+  assert.strictEqual(Object.keys(r.zh).length, 30);
+  r = D.post({ action: 'translate', token: td, texts: ['x'.repeat(1500)] }); assert.strictEqual(Object.keys(r.zh)[0].length, 1000);
+  assert.strictEqual(D.sheet().data[0].length, 15, 'trang Viec không đổi cột');
+  D.api.thuDich();
 }
 console.log('ALL GAS TESTS PASSED');

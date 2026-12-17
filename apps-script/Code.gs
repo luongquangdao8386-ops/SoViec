@@ -1,5 +1,5 @@
 /**
- * Sổ việc – phần Apps Script (Phiên 3: thêm từ khoá riêng – trang "TuKhoa")
+ * Sổ việc – phần Apps Script (Phiên 5.1: dịch nội dung việc sang tiếng Trung – trang "DichTrung")
  *
  * Dán TOÀN BỘ file này vào Apps Script của Google Sheet "Sổ việc"
  * (Tiện ích mở rộng → Apps Script), thay hết nội dung cũ, rồi bấm Lưu.
@@ -11,6 +11,9 @@
  * - luuTruNamCu(): chuyển việc đã xong của các năm trước sang trang LuuTru_<năm> (app cũng có nút này).
  * - Trang "TuKhoa" (Phiên 3): từ khoá riêng giúp app nhận đúng loại việc, người giao, khu vực.
  *   App tự tạo trang này khi bạn thêm từ khoá đầu tiên. Sửa trực tiếp trong Sheet cũng được.
+ * - Trang "DichTrung" (Phiên 5.1): bản dịch tiếng Trung của nội dung việc, người giao, khu vực, ghi chú
+ *   (Google Dịch tự dịch, 2 cột: Tiếng Việt · 中文). Dịch sai thì sửa cột 中文, lần mở app sau sẽ thấy.
+ * - thuDich()   : chạy thử Google Dịch (và cấp quyền nếu Google hỏi).
  *
  * Triển khai (Deploy) → Bài triển khai mới (New deployment) → Ứng dụng web (Web app)
  *   Thực thi với tư cách: Tôi (Me) · Người có quyền truy cập: Bất kỳ ai (Anyone)
@@ -30,6 +33,10 @@ const WORD_SHEET = 'TuKhoa';         // từ khoá riêng (Phiên 3)
 const WORD_HEAD = ['Từ khoá', 'Áp vào', 'Ghi thành'];
 const WORD_FIELDS = { cat: 'Loại việc', by: 'Người giao', area: 'Khu vực' };
 const MAX_WORDS = 300;
+const ZH_SHEET = 'DichTrung';        // bản dịch tiếng Trung (Phiên 5.1)
+const ZH_HEAD = ['Tiếng Việt', '中文'];
+const MAX_ZH = 8000;                 // số dòng dịch gửi về app tối đa
+const ZH_BATCH = 30;                 // số câu dịch tối đa mỗi lần app hỏi
 
 // [khoá trong app, tiêu đề cột trong Sheet] – KHÔNG đổi thứ tự cột
 const COLS = [
@@ -74,13 +81,13 @@ function doPost(e) {
   try {
     const p = PropertiesService.getScriptProperties();
     switch (req.action) {
-      case 'status': return out_({ ok: true, hasPin: !!p.getProperty('PIN_HASH'), version: 3 });
+      case 'status': return out_({ ok: true, hasPin: !!p.getProperty('PIN_HASH'), version: 4 });
       case 'setPin': return out_(setPin_(req.pin));
       case 'login': return out_(login_(req.pin));
     }
     if (!checkToken_(req.token)) return out_({ ok: false, auth: true, error: 'Cần nhập lại PIN.' });
     switch (req.action) {
-      case 'list': return out_({ ok: true, tasks: listTasks_(), archives: archiveYears_(), words: listWords_() });
+      case 'list': return out_({ ok: true, tasks: listTasks_(), archives: archiveYears_(), words: listWords_(), zh: listZh_() });
       case 'save': return out_({ ok: true, task: saveTask_(req.task) });
       case 'delete': deleteTask_(req.id); return out_({ ok: true });
       case 'addPhoto': return out_(addPhoto_(req.id, req.pid, req.data));
@@ -89,6 +96,7 @@ function doPost(e) {
       case 'archive': return out_(archive_(req.year));
       case 'listArchive': return out_({ ok: true, tasks: listArchive_(req.year) });
       case 'saveWords': return out_({ ok: true, words: saveWords_(req.words) });
+      case 'translate': return out_(translate_(req.texts));
       case 'changePin': return out_(changePin_(req.old, req.pin));
       case 'logout': p.deleteProperty('TOK_' + req.token); return out_({ ok: true });
     }
@@ -593,6 +601,76 @@ function saveWords_(list) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ---------------- dịch tiếng Trung (trang DichTrung) ---------------- */
+
+/** Các bản dịch đã có: [[tiếng Việt, 中文], …] (bỏ dòng trống, lấy các dòng mới nhất). */
+function listZh_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(ZH_SHEET);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const res = [];
+  sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) {
+    const v = String(r[0]).replace(/^'/, '').trim(), z = String(r[1]).replace(/^'/, '').trim();
+    if (v && z) res.push([v, z]);
+  });
+  return res.slice(-MAX_ZH);
+}
+
+function zhSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(ZH_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(ZH_SHEET);
+    sh.getRange(1, 1, sh.getMaxRows(), 2).setNumberFormat('@').setVerticalAlignment('top');
+    sh.getRange(1, 1, 1, 2).setValues([ZH_HEAD])
+      .setFontWeight('bold').setBackground('#262b33').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+    [320, 320].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  }
+  return sh;
+}
+
+function zhOne_(s) {
+  return LanguageApp.translate(s, 'vi', 'zh-CN');
+}
+
+/** App gửi các câu tiếng Việt chưa có bản dịch: câu nào đã có trong trang thì lấy lại, chưa có thì Google Dịch rồi ghi thêm. */
+function translate_(texts) {
+  if (!Array.isArray(texts)) throw bad_('Danh sách câu cần dịch không hợp lệ.');
+  const want = [];
+  texts.forEach(function (x) {
+    const s = clip_(String(x == null ? '' : x).replace(/^'/, ''), 1000);
+    if (s && want.indexOf(s) < 0 && want.length < ZH_BATCH) want.push(s);
+  });
+  const res = {};
+  if (!want.length) return { ok: true, zh: res };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = zhSheet_(), have = {};
+    listZh_().forEach(function (r) { have[r[0]] = r[1]; });
+    const rows = [];
+    let stop = '';
+    want.forEach(function (s) {
+      if (have[s]) { res[s] = have[s]; return; }
+      if (stop) return;
+      let z = '';
+      try { z = String(zhOne_(s) || '').trim(); } catch (err) { stop = String((err && err.message) || err); return; }
+      if (!z) return;
+      res[s] = have[s] = z;
+      rows.push([safe_(s), safe_(z)]);
+    });
+    if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, 2).setNumberFormat('@').setValues(rows);
+    return stop && !rows.length && !Object.keys(res).length ? { ok: false, error: 'Google Dịch báo lỗi: ' + stop } : { ok: true, zh: res };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Chạy thử trong trình sửa Apps Script: chọn thuDich → Chạy (Google hỏi quyền thì Cho phép). */
+function thuDich() {
+  Logger.log(zhOne_('Thay đèn kho thành phẩm'));
 }
 
 /* ---------------- đổi qua lại giữa app và Sheet ---------------- */
