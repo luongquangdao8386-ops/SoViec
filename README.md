@@ -1,6 +1,6 @@
 # Sổ việc
 
-Sổ ghi việc phát sinh hằng ngày cho người quản lý cơ điện. Chỉ một người dùng, mở trên iPhone.
+Sổ ghi việc phát sinh hằng ngày cho người quản lý cơ điện. Chỉ một người dùng, mở trên iPhone. Song ngữ Việt – Trung (工作记录本，越中双语).
 
 - Gõ một câu như khi ghi sổ, ví dụ “Thay đèn kho thành phẩm mai gấp, quản đốc giao”. App tự nhận ra hạn, mức gấp, người giao, khu vực và loại việc.
 - Màn hình đầu cho thấy việc nên làm trước, việc trễ hạn và việc đang chờ người khác.
@@ -36,6 +36,20 @@ Mỗi thay đổi được lưu ngay trên máy rồi gửi lên Sheet. Nếu đ
 6. Bấm nút **Chia sẻ → Thêm vào MH chính** để có biểu tượng Sổ việc như một app.
 
 Khi sửa `Code.gs` về sau: **Triển khai → Quản lý bài triển khai** (Manage deployments) → biểu tượng bút chì → Phiên bản: **Phiên bản mới** (New version) → **Triển khai**. Làm như vậy thì link `/exec` giữ nguyên.
+
+## Cập nhật lên Phiên 5 (song ngữ Việt – Trung)
+
+Phiên 5 chỉ sửa giao diện (GitHub Pages), **không phải dán lại Apps Script**.
+
+1. Chờ khoảng 10 phút sau khi bản mới được đẩy lên.
+2. Trên iPhone: đóng hẳn app Sổ việc rồi mở lại (chưa thấy thì đóng, mở thêm một lần).
+3. Trong **Cài đặt** thấy “Sổ việc 5.0” là xong.
+
+Có gì mới:
+- **Cài đặt → Ngôn ngữ · 语言**: **Song ngữ 双语** (mặc định), **Tiếng Việt**, **中文**. Màn hình nhập PIN cũng có nút đổi.
+- Song ngữ áp cho mọi chữ của app, báo cáo trên màn hình, chữ **Sao chép** (dán Zalo/WeChat) và file **Excel** (tên trang, tiêu đề cột, loại việc, tình hình…).
+- Nội dung việc, người giao, khu vực, ghi chú giữ nguyên như bạn gõ. Google Sheet vẫn ghi tiếng Việt như cũ.
+- Gõ hoặc nói câu ghi việc vẫn dùng tiếng Việt để app tự nhận ra hạn, người giao, khu vực.
 
 ## Cập nhật lên Phiên 4
 
@@ -76,7 +90,7 @@ Từ khoá riêng được ưu tiên hơn cách app tự đoán. Ghi từ khoá 
 
 ## Xuất Excel
 
-Màn hình **Báo cáo** → chọn tuần hoặc tháng → **Xuất Excel**. Trên iPhone hiện bảng Chia sẻ: **Lưu vào Tệp** (Save to Files), gửi qua Zalo, Mail… File có 3 trang: **Tóm tắt** (số liệu, theo loại việc, theo người giao), **Việc đã xong**, **Việc còn tồn** (có hạn, tình hình trễ, ghi chú). File được tạo ngay trên máy nên không cần mạng.
+Màn hình **Báo cáo** → chọn tuần hoặc tháng → **Xuất Excel**. Trên iPhone hiện bảng Chia sẻ: **Lưu vào Tệp** (Save to Files), gửi qua Zalo, Mail… File có 3 trang: **Tóm tắt** (số liệu, theo loại việc, theo người giao), **Việc đã xong**, **Việc còn tồn** (có hạn, tình hình trễ, ghi chú). File được tạo ngay trên máy nên không cần mạng. Ở chế độ Song ngữ, tên trang và tiêu đề cột có cả tiếng Trung (ví dụ “Tóm tắt 摘要”).
 
 ## Cập nhật lên Phiên 2
 

@@ -35,7 +35,7 @@ const YEAR = +today.slice(0, 4);
 (async () => {
   await new Promise(r => srv.listen(8765, r));
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ ...devices['iPhone 13'], timezoneId: 'Asia/Ho_Chi_Minh', locale: 'vi-VN' });
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], timezoneId: 'Asia/Ho_Chi_Minh', locale: 'vi-VN', permissions: ['clipboard-read', 'clipboard-write'] });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -523,26 +523,70 @@ const YEAR = +today.slice(0, 4);
 import sys, json, openpyxl
 wb = openpyxl.load_workbook(sys.argv[1])
 o = {'names': wb.sheetnames}
-s = wb['Tóm tắt']; o['title'] = s['A1'].value; o['story'] = s['A5'].value
-o['kpi'] = {s.cell(r, 1).value: s.cell(r, 2).value for r in range(8, 13)}
-x = wb['Việc đã xong']; o['xh'] = [c.value for c in x[1]]; o['xn'] = x.max_row - 1
+s = wb.worksheets[0]; o['title'] = s['A1'].value; o['story'] = s['A5'].value
+o['kpi'] = {s.cell(r, 1).value.split(' / ')[0]: s.cell(r, 2).value for r in range(8, 13)}
+x = wb.worksheets[1]; o['xh'] = [c.value for c in x[1]]; o['xn'] = x.max_row - 1
 o['xd'] = x['B2'].number_format if x.max_row > 1 else ''; o['xdv'] = str(x['B2'].value) if x.max_row > 1 else ''
-t = wb['Việc còn tồn']; o['th'] = [c.value for c in t[1]]; o['tn'] = t.max_row - 1
+t = wb.worksheets[2]; o['th'] = [c.value for c in t[1]]; o['tn'] = t.max_row - 1
 o['rows'] = [[str(c.value) if c.value is not None else '' for c in r] for r in t.iter_rows(min_row=2)]
 print(json.dumps(o, ensure_ascii=False))`;
   const X = JSON.parse(execFileSync('python3', ['-c', py, xm], { encoding: 'utf8' }));
   console.log('xlsx check:', JSON.stringify({ names: X.names, title: X.title, kpi: X.kpi, xn: X.xn, tn: X.tn, xd: X.xd }));
-  assert.deepStrictEqual(X.names, ['Tóm tắt', 'Việc đã xong', 'Việc còn tồn']);
-  assert(/^BÁO CÁO CÔNG VIỆC THÁNG \d+\/\d{4}$/.test(X.title));
+  // (Phiên 5) mặc định song ngữ: tên trang, tiêu đề, tiêu đề cột, đoạn tóm tắt có cả tiếng Việt và tiếng Trung
+  assert.deepStrictEqual(X.names, ['Tóm tắt 摘要', 'Việc đã xong 已完成', 'Việc còn tồn 未完成']);
+  assert(/^BÁO CÁO CÔNG VIỆC THÁNG \d+\/\d{4} \/ \d{4}年\d+月工作月报$/.test(X.title), X.title);
+  assert.strictEqual(X.th[1], 'Nội dung\n内容'); assert(/\n已完成/.test(X.story), 'tóm tắt có tiếng Trung');
+  assert(X.rows.some(r => /camera lò hơi/.test(r[1]) && r[2] === 'Điện / 电气' && r[3] === 'Phó giám đốc'));
   assert.strictEqual(X.kpi['Đã xong'], nDone); assert.strictEqual(X.xn, nDone);
   assert.strictEqual(X.kpi['Còn tồn'], nTon); assert.strictEqual(X.tn, nTon);
-  assert.strictEqual(X.th[1], 'Nội dung'); assert(X.story && X.story.length > 10);
+  assert(X.story && X.story.length > 10);
   if (nDone) { assert.strictEqual(X.xd, 'dd/mm/yyyy'); assert(/^\d{4}-\d{2}-\d{2}/.test(X.xdv), 'ngày là ngày thật trong Excel'); }
-  assert(X.rows.some(r => /camera lò hơi/.test(r[1]) && r[2] === 'Điện' && r[3] === 'Phó giám đốc'));
   await page.click('[data-mode=week]');
   const xw = await xl();
   assert(/^So-viec_bao-cao-tuan_\d{4}-\d{2}-\d{2}\.xlsx$/.test(path.basename(xw)));
   execFileSync('python3', ['-c', 'import sys,openpyxl; openpyxl.load_workbook(sys.argv[1])', xw]);
+
+  // 25. (Phiên 5) song ngữ Việt – Trung: mặc định song ngữ; Cài đặt → Ngôn ngữ đổi sang chỉ tiếng Việt / chỉ tiếng Trung
+  const CJK = /[\u4e00-\u9fff]/;
+  const copyText = async () => {
+    await page.click('#copy'); await sleep(300);
+    const v = await page.$eval('#copytxt', el => el.hidden ? '' : el.value);
+    return v || page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
+  };
+  await page.click('[data-mode=month]'); await page.waitForFunction(() => !document.querySelector('#rp .hint'));
+  assert(/Báo cáo công việc/.test(await page.textContent('#h1')) && /工作报告/.test(await page.textContent('#h1')));
+  assert(/Tóm tắt/.test(await page.textContent('#rp')) && /摘要/.test(await page.textContent('#rp')));
+  await shot('25a-bao-cao-song-ngu');
+  const setL = async l => { await page.click('#gbtn'); await page.waitForSelector('#st-lang'); await page.click(`[data-lang=${l}]`); await sleep(200); await page.click('#st-x'); await sleep(200); };
+  await setL('vi');
+  { const at = await page.textContent('#app'); const i = at.search(CJK); assert(i < 0, 'chỉ tiếng Việt: còn chữ Trung: ' + at.slice(Math.max(0, i - 80), i + 40)); }
+  const xv = await xl();
+  const XV = JSON.parse(execFileSync('python3', ['-c', py, xv], { encoding: 'utf8' }));
+  assert.deepStrictEqual(XV.names, ['Tóm tắt', 'Việc đã xong', 'Việc còn tồn']);
+  assert(/^BÁO CÁO CÔNG VIỆC THÁNG \d+\/\d{4}$/.test(XV.title) && XV.th[1] === 'Nội dung' && !CJK.test(XV.story));
+  await setL('zh');
+  const zt = await page.textContent('#app'); console.log('zh h1:', await page.textContent('#h1'));
+  assert(/工作报告/.test(zt) && !/Báo cáo công việc|Tóm tắt|Việc còn tồn/.test(zt), 'chỉ tiếng Trung');
+  const XZ = JSON.parse(execFileSync('python3', ['-c', py, await xl()], { encoding: 'utf8' }));
+  assert.deepStrictEqual(XZ.names, ['摘要', '已完成', '未完成']); assert(/^\d{4}年\d+月工作月报$/.test(XZ.title)); assert.strictEqual(XZ.th[1], '内容');
+  const tz = await copyText(); console.log('copy zh:', tz.split('\n').slice(0, 3).join(' | '));
+  assert(/工作月报/.test(tz) && /未完成工作/.test(tz));
+  await shot('25b-bao-cao-tieng-trung');
+  await page.click('[data-tab=viec]'); await sleep(300);
+  assert(!/Tất cả|Hôm nay cần/.test(await page.textContent('#app')));
+  await shot('25c-viec-tieng-trung');
+  await page.click('#fab'); await page.fill('#f-t', 'Chị Hoa kho báo hỏng quạt mai'); await sleep(150); await page.click('#more');
+  await shot('25d-ghi-viec-tieng-trung'); await page.click('#sh-x');
+  await setL('bi');
+  await shot('25e-viec-song-ngu');
+  await page.click('#fab'); await page.fill('#f-t', 'Thay CB tủ DB-03 xưởng 2 thứ 2'); await sleep(150); await page.click('#more'); await sleep(100);
+  await shot('25f-ghi-viec-song-ngu'); await page.click('#sh-x');
+  await page.click('[data-tab=bc]'); await page.waitForFunction(() => !document.querySelector('#rp .hint'));
+  const tb = await copyText(); console.log('copy bi:', tb.split('\n').slice(0, 4).join(' | '));
+  assert(/^BÁO CÁO CÔNG VIỆC .* \/ .*工作(周|月)报/.test(tb), tb.slice(0, 80));
+  await page.click('[data-tab=viec]');
+  const miss = await page.evaluate(() => SoViecTest.miss()); console.log('chưa có tiếng Trung:', JSON.stringify(miss));
+  assert.deepStrictEqual(miss, []);
   await page.click('[data-tab=viec]');
 
   // 13. giao diện tối

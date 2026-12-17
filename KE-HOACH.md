@@ -79,6 +79,15 @@ Trang `TuKhoa` (Phiên 3): 3 cột **Từ khoá · Áp vào · Ghi thành**. “
 
 - **Bản 4.2** (góp ý kèm ảnh chụp iPhone: phần đầu màn hình Việc chiếm chỗ quá to): thu gọn phần đầu, thấp đi khoảng 30%. Hai nút Tìm / Cài đặt lên ngang dòng lời chào để tiêu đề nằm một dòng (chữ 22px thay 32px). Ô “Nên làm trước” gọn lại: vòng tròn 56px thay 92px (chỉ còn “0/2 xong” hoặc dấu tích), tên việc tối đa 2 dòng, dòng hạn · khu vực 1 dòng, nút nhỏ hơn. Màu giữ nguyên.
 
+### Phiên 5: Song ngữ Việt – Trung (đã xong 17/12/2026, bản 5.0)
+Yêu cầu: “App này tôi cần song ngữ việt trung. Báo cáo hay tất cả đều song ngữ.”
+- **Cài đặt → Ngôn ngữ · 语言** có 3 chế độ: **Song ngữ 双语** (mặc định), **Tiếng Việt**, **中文**. Màn hình nhập PIN / dán link cũng có nút đổi ngôn ngữ. Lưu trên máy (`soviec.lang`).
+- Song ngữ trên màn hình: chữ Việt trước, chữ Trung nhỏ hơn ngay sau (tiêu đề, gợi ý dài: chữ Trung xuống dòng). Chữ trong ô nhỏ (nhãn hạn, thông báo): “Việt / 中文”.
+- Báo cáo: đoạn tóm tắt, số liệu, theo loại việc, theo người giao đều song ngữ. **Sao chép** (dán Zalo/WeChat): mỗi dòng tóm tắt có câu tiếng Việt rồi câu tiếng Trung, tiêu đề mục “Việt / 中文”.
+- **Excel**: tên trang “Tóm tắt 摘要”, “Việc đã xong 已完成”, “Việc còn tồn 未完成”; tiêu đề cột hai dòng (Việt xuống dòng Trung); loại việc, mức gấp, tình hình “Điện / 电气”. Chế độ Tiếng Việt giữ đúng file như trước, chế độ 中文 toàn tiếng Trung.
+- **Giữ nguyên tiếng Việt:** nội dung việc, người giao, khu vực, ghi chú người dùng gõ; Google Sheet (cột, loại việc, trạng thái ghi như cũ). Phần hiểu câu gõ / đọc micro vẫn là tiếng Việt (gợi ý tiếng Trung có dặn “请用越南语”).
+- Lỗi do `Code.gs` trả về (tiếng Việt) được app dịch trên máy (`SRV`), nên không phải sửa `Code.gs`.
+
 ### Phiên sau (khi có góp ý thật)
 - Câu bị nhận sai: thêm vào bộ câu mẫu ở bước 20 của `tests/e2e.js` (câu → kết quả đúng), rồi sửa `RULES` / `dueOf` / `giverOf` / `areaGuess` trong `app.js`. Lỗi riêng của một người hay một nơi thì hướng dẫn người dùng thêm **Từ khoá riêng** thay vì sửa code.
 
@@ -93,7 +102,7 @@ Trang `TuKhoa` (Phiên 3): 3 cột **Từ khoá · Áp vào · Ghi thành**. “
 **Gọi Apps Script:** `fetch` POST tới link `/exec`, `Content-Type: text/plain`, thân là JSON `{action, token, ...}`.
 - Không cần token: `status` (trả `hasPin`), `setPin`, `login` (trả `token`).
 - Cần token: `list` (trả thêm `archives`: các năm đã có trang lưu trữ; Phiên 3 thêm `words`), `save` (`task`), `delete` (`id`), `changePin` (`old`, `pin`), `logout`.
-- Phiên 4 không đổi `Code.gs` (`status` vẫn trả `version: 3`).
+- Phiên 4 và Phiên 5 không đổi `Code.gs` (`status` vẫn trả `version: 3`).
 - Phiên 3: `saveWords` (`words`: cả danh sách `{k, f: 'cat'|'by'|'area', v}`, với `cat` thì `v` là mã loại việc) → ghi đè trang `TuKhoa`, trả lại danh sách đã làm sạch. `status` trả `version: 3`.
 - Phiên 2: `addPhoto` (`id` việc, `pid` mã ảnh do app tạo, `data` data URL JPEG; gửi lại cùng `pid` trong 6 giờ không tạo trùng), `delPhoto` (`id`, `file`), `photo` (`files`: tối đa 6 mã file → `data` {mã: data URL}; chỉ đọc file trong thư mục ảnh), `archive` (`year`: chuyển việc xong có năm xong ≤ `year`), `listArchive` (`year`).
 - `save` không sửa cột Ảnh của dòng đã có (chỉ `addPhoto`/`delPhoto` sửa). Dòng mới (ví dụ hoàn tác xoá) thì ghi lại `task.photos`.
@@ -106,6 +115,7 @@ Trang `TuKhoa` (Phiên 3): 3 cột **Từ khoá · Áp vào · Ghi thành**. “
 - Phiên 3: `{op:'words', id:'~words', words}` (cả danh sách), gửi sau cùng để Code.gs cũ chưa có `saveWords` không chặn việc và ảnh. Khi `list` trả `words` mà hàng đợi không còn `words` thì lấy bản trong Sheet.
 - Phiên 4: `giverOf` xét theo thứ tự: từ khoá riêng → bộ phận trước chữ giao/báo (`DRX`) → “anh/chị Tên giao” (chữ thứ hai là bộ phận thì lấy bộ phận) → `GALIAS` và người giao đã ghi (bỏ qua dạng “Phòng …”) → “phòng X giao”. Khu vực: từ khoá riêng → khu vực đã ghi + `AALIAS` (khớp dài nhất) → `areaGuess` → `AHINT`.
 - Hiểu câu gõ (Phiên 3): `matcher(text)` có `has` (từ khoá của app: luôn so có dấu, trừ khi cả câu không dấu) và `loose` (chữ người dùng ghi: từ khoá không dấu thì so bỏ dấu). `detect(t, area)` = loại việc; `parse(text)` = `{due, pri, by, area}` qua `dueOf`, `giverOf`, `areaGuess`. Thứ tự ưu tiên: từ khoá riêng → từ khoá của app / giá trị đã ghi trước đây → đoán.
+- Phiên 5 (song ngữ): `lang` = `'bi'|'vi'|'zh'` (localStorage `soviec.lang`). Mọi chữ cố định viết bằng tiếng Việt rồi qua `tx(v)` (chữ thường, song ngữ “v / z”) hoặc `th(v)` (HTML, song ngữ `v<span class="zh">z</span>`; tham số `'b'` → lớp `zb` cho chữ Trung xuống dòng; **không dùng lớp `b`** vì trùng nhãn `.b`). Chữ Trung tra trong từ điển `Z` (khoá = câu tiếng Việt). Câu có số / tên thì truyền cặp `tx(v, z)`. Câu chưa có trong `Z` được ghi vào `MISS` — bài chạy thử bắt buộc `SoViecTest.miss()` rỗng. Chữ trong `index.html` có `data-t` / `data-tp` (placeholder) / `data-ta` (aria-label), `staticText()` điền lại khi đổi ngôn ngữ. `setLang` xoá HTML các màn đã vẽ để vẽ lại. Hàm trả câu (`tonStatus`, `story`, `dueP`, `dayP`, `titleP`) trả `{v, z}`. Lỗi `Code.gs` dịch bằng `srv()` (danh sách `SRV`).
 - `window.SoViecTest = {parse, detect, today}` chỉ để bài chạy thử gọi phần hiểu câu với ngày giả định.
 - Xuất Excel: `workbook()` tự gói file .xlsx (zip không nén + CRC32, chữ ghi thẳng trong ô, ngày là ngày thật định dạng dd/mm/yyyy). `exportXlsx()` dùng `navigator.share` có file (iPhone), không được thì tải về.
 - `task.photos`: mã file Drive. Ảnh chưa gửi không nằm trong `photos` mà lấy từ hàng đợi (`pend(id)`).
@@ -124,6 +134,7 @@ Trang `TuKhoa` (Phiên 3): 3 cột **Từ khoá · Áp vào · Ghi thành**. “
 - `node tests/gas-unit.js`: kiểm tra `Code.gs` trên Sheet giả lập.
 - `node tests/e2e.js`: chạy cả app trên khung iPhone 13 (Playwright), nối với `Code.gs` giả lập (có Drive giả lập); ảnh chụp ở `tests/shots/`. Có bước tắt hẳn mạng rồi tải lại trang để thử `sw.js`.
   Phiên 3 thêm: bộ câu mẫu (bước 20), từ khoá riêng (21), xuất Excel rồi đọc lại bằng `openpyxl` của Python (22), app 3.0 chạy với `Code.gs` Phiên 2 lấy từ git (23).
+  Phiên 5 thêm: bước 25 song ngữ — báo cáo song ngữ, đổi sang Tiếng Việt (không còn chữ Trung trên màn hình, Excel giống bản cũ), sang 中文 (Excel, chữ sao chép tiếng Trung), về Song ngữ; `SoViecTest.miss()` phải rỗng (ảnh `25a`–`25f`). Các bước cũ chạy ở chế độ Song ngữ.
   Phiên 4 thêm: hộp xác nhận đã xong, sửa ngày xong, chuyển về chưa làm (bước 4, ảnh `04a-xac-nhan-xong.png`, `04b-viec-da-xong.png`); câu góp ý và người giao / khu vực hay gặp vào bộ câu mẫu (bước 20, mã `r…`, `s…`), nút chọn nhanh hay gặp rồi ghi lên Sheet (24, ảnh `24-nut-hay-gap.png`).
 
 **Ghi chú gốc cho Phiên 2 (đã làm):**

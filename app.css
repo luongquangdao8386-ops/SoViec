@@ -6,7 +6,7 @@
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%;background:var(--hero)}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans SC',sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 body.lock{overflow:hidden}
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
@@ -271,3 +271,14 @@ main{position:relative;margin-top:-24px;background:var(--bg);border-radius:24px 
 .pv-nav{position:absolute;top:50%;left:8px;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;display:grid;place-items:center}
 .pv-nav.r{left:auto;right:8px}
 .rl li.ar{cursor:default}
+
+/* song ngữ Việt – Trung (Phiên 5): tiếng Trung đi sau, nhỏ hơn một chút */
+.zh{margin-left:.35em;font-size:.88em;font-weight:inherit;opacity:.82}
+.zh.zb{display:block;margin:1px 0 0;line-height:1.35}
+h1 .zh.zb{font-size:.68em;font-weight:700;opacity:.8;margin-top:2px}
+.btn .zh,.chip .zh,.f .zh,.sc .zh,.seg .zh,.tab .zh,.b .zh{opacity:.75}
+.hint .zh.zb{margin-top:4px}
+.tab .zh{display:block;margin:0;font-size:10px;line-height:1.1}
+.glang{display:flex;justify-content:center;gap:6px;margin-top:18px;flex-wrap:wrap}
+.glang button{background:rgba(255,255,255,.1);border:0;color:inherit;border-radius:999px;padding:7px 12px;font-size:14px}
+.glang button[aria-pressed=true]{background:var(--pri);color:var(--priOn);font-weight:700}

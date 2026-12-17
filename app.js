@@ -1,4 +1,4 @@
-/* Sổ việc – app.js (Phiên 4)
+/* Sổ việc – app.js (Phiên 5)
  * Giao diện ghi việc + báo cáo, lưu vào Google Sheet qua Apps Script.
  * Mỗi thay đổi lưu ngay trên máy, rồi gửi lên Sheet (hết mạng thì giữ lại, có mạng tự gửi).
  * Phiên 2: ảnh hiện trường (Google Drive), mở app không cần mạng (sw.js), lưu trữ cuối năm.
@@ -8,11 +8,13 @@
  *          “phòng QA” không có chữ giao/báo là nơi làm việc), người giao / khu vực hay gặp có sẵn nút chọn nhanh.
  *          4.1: hỏi lại trước khi đánh dấu xong / chuyển về chưa làm; sửa ngày xong của việc đã xong.
  *          4.2: phần đầu màn hình Việc gọn lại.
+ * Phiên 5: song ngữ Việt – Trung (Cài đặt → Ngôn ngữ: Song ngữ / Tiếng Việt / 中文) cho mọi chữ của app, báo cáo,
+ *          chữ sao chép và file Excel. Nội dung việc người dùng gõ và Google Sheet giữ nguyên tiếng Việt.
  */
 (() => {
 'use strict';
-const VER = '4.2';
-const LS = { api: 'soviec.api', tok: 'soviec.token', cache: 'soviec.cache', out: 'soviec.outbox', sync: 'soviec.lastSync', arch: 'soviec.arch', pc: 'soviec.photoCache', kw: 'soviec.words' };
+const VER = '5.0';
+const LS = { api: 'soviec.api', tok: 'soviec.token', cache: 'soviec.cache', out: 'soviec.outbox', sync: 'soviec.lastSync', arch: 'soviec.arch', pc: 'soviec.photoCache', kw: 'soviec.words', lang: 'soviec.lang' };
 
 /* ---------- tiện ích ---------- */
 const $ = s => document.querySelector(s);
@@ -23,6 +25,8 @@ const add = (s, n) => { const d = pd(s); d.setDate(d.getDate() + n); return ymd(
 const diff = (a, b) => Math.round((pd(b) - pd(a)) / 864e5);
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const WDL = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
+const WDZ = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+const WDLZ = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 const isD = s => /^\d{4}-\d{2}-\d{2}/.test(s || '');
 const dm = s => { if (!isD(s)) return ''; const d = pd(s.slice(0, 10)); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -42,6 +46,133 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch (e) { /* bỏ qua */ } }
 };
 const getJ = (k, d) => { try { const v = store.get(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+
+/* ---------- song ngữ Việt – Trung (Phiên 5) ----------
+ * lang: 'bi' song ngữ (mặc định), 'vi' chỉ tiếng Việt, 'zh' chỉ tiếng Trung. Lưu trên máy (soviec.lang).
+ * Chữ cố định tra trong Z (tiếng Việt → tiếng Trung). Chữ có số thì truyền thẳng cả hai: tx(vi, zh).
+ * Nội dung việc, người giao, khu vực, ghi chú do bạn gõ: giữ nguyên như đã ghi. Dữ liệu trong Sheet vẫn bằng tiếng Việt. */
+const LANGS = { bi: 'Song ngữ 双语', vi: 'Tiếng Việt', zh: '中文' };
+let lang = LANGS[store.get(LS.lang)] ? store.get(LS.lang) : 'bi';
+const MISS = new Set();
+const pair = (v, z) => (v && typeof v === 'object' ? v : { v: String(v ?? ''), z: z == null ? (Z[v] ?? null) : String(z) });
+const own = s => ({ v: String(s ?? ''), z: String(s ?? '') });   // chữ bạn tự gõ: giống nhau ở hai thứ tiếng
+const pj = (list, sep) => ({ v: list.map(x => pair(x).v).join(sep), z: list.map(x => { const p = pair(x); return p.z ?? p.v; }).join(sep) });
+/** chữ thường (thông báo, tiêu đề, Excel, chữ sao chép): song ngữ thì “tiếng Việt / tiếng Trung” */
+function tx(v, z) {
+  const p = pair(v, z);
+  if (p.z == null) { if (/\p{L}/u.test(p.v)) MISS.add(p.v); return p.v; }
+  return lang === 'vi' || p.z === p.v ? p.v : lang === 'zh' ? p.z : p.v + ' / ' + p.z;
+}
+/** chữ trên màn hình: song ngữ thì tiếng Trung nhỏ hơn, ngay sau (cls 'b' → lớp zb: xuống dòng) */
+function th(v, z, cls) {
+  const p = pair(v, z);
+  if (p.z == null) { if (/\p{L}/u.test(p.v)) MISS.add(p.v); return esc(p.v); }
+  return lang === 'vi' || p.z === p.v ? esc(p.v) : lang === 'zh' ? esc(p.z) : esc(p.v) + `<span class="zh${cls ? ' z' + cls : ''}">${esc(p.z)}</span>`;
+}
+/** như th nhưng vi, zh đã là HTML an toàn (có <b>…) */
+const thr = (v, z, cls) => lang === 'vi' ? v : lang === 'zh' ? z : v + `<span class="zh${cls ? ' z' + cls : ''}">${z}</span>`;
+const Z = {
+  // chung
+  'Sổ việc': '工作记录', 'Việc': '工作', 'Báo cáo': '报告', 'Lưu': '保存', 'Huỷ': '取消', 'Xong': '完成', 'Đóng': '关闭', 'Thêm': '添加',
+  'Thử lại': '重试', 'Quay lại': '返回', 'Tiếp tục': '继续', 'Chi tiết': '详情', 'Đã xong': '已完成', 'Chưa': '暂不', 'Cài đặt': '设置',
+  'Tuần': '周', 'Tháng': '月', 'Ghi việc mới': '新增工作', 'Tìm việc': '搜索工作', 'Tìm việc, người giao, khu vực…': '搜索工作、交办人、区域…',
+  'Kỳ báo cáo': '报告期', 'Kỳ trước': '上一期', 'Kỳ sau': '下一期', 'Chuyển màn hình': '切换页面', 'Cài đặt và đồng bộ': '设置与同步',
+  'Sao chép báo cáo': '复制报告', 'Xuất Excel': '导出Excel', 'Báo cáo dạng chữ': '文字报告',
+  'Sao chép để dán vào Zalo, WeChat hoặc Word. Xuất Excel để lưu vào Tệp hoặc gửi file.': '复制后可粘贴到Zalo、微信或Word。导出Excel可保存到文件或发送。',
+  'Xem ảnh': '查看照片', 'Xoá ảnh': '删除照片', 'Ảnh trước': '上一张', 'Ảnh sau': '下一张', 'Ảnh hiện trường': '现场照片',
+  'Ngôn ngữ': '语言',
+  // loại việc, ưu tiên, trạng thái, chờ
+  'Điện': '电气', 'Chiếu sáng': '照明', 'Nước': '给排水', 'Khí nén': '压缩空气', 'Điều hoà, thông gió': '空调通风', 'Máy móc': '机械设备',
+  'Giấy tờ, mua sắm': '文件采购', 'Khác': '其他',
+  'Gấp': '紧急', 'Thường': '一般', 'Khi rảnh': '空闲时', 'Mới': '新', 'Đang làm': '进行中', 'Chờ': '等待',
+  'Chờ vật tư': '等材料', 'Chờ nhà thầu': '等承包商', 'Chờ duyệt': '等审批', 'Chờ việc khác': '等其他工作', 'Đang chờ': '等待中',
+  'Hôm nay': '今天', 'Ngày mai': '明天', '3 ngày': '3天', '1 tuần': '1周', 'Không hạn': '无期限',
+  'Tự phát hiện': '自行发现', 'Chưa ghi người giao': '未填交办人',
+  // màn hình Việc
+  'Tất cả': '全部', 'Trễ hạn': '逾期', 'Sắp tới': '即将到期', 'Đang chờ người khác': '等待他人', 'Chưa đặt hạn': '未设期限',
+  'Lọc việc': '筛选', 'Không còn việc nào tồn.': '没有未完成的工作。', 'Chưa có việc nào xong.': '还没有已完成的工作。',
+  'Không có việc nào ở đây.': '这里没有工作。', 'Không thấy việc nào khớp.': '没有找到匹配的工作。',
+  'Chưa tải được việc từ Google Sheet.': '无法从Google表格加载工作。', 'Đang tải việc từ Google Sheet…': '正在从Google表格加载工作…',
+  'Hôm nay không có việc đến hạn': '今天没有到期的工作', 'Đã xong hết việc': '工作已全部完成', 'Sổ việc còn trống': '工作记录为空',
+  'Ghi việc đầu tiên': '记录第一项工作', 'Bấm nút + ở dưới, gõ một câu như khi ghi sổ.': '点下方的 + 按钮，像记笔记一样输入一句话。',
+  'Tuyệt vời': '太好了', 'Không còn việc nào tồn': '没有未完成的工作', 'Có việc mới thì bấm nút + bên dưới.': '有新工作请点下方的 + 按钮。',
+  'Nên làm trước': '优先处理', 'Đã trễ hạn': '已逾期', 'Đến hạn hôm nay': '今天到期', 'Việc gần hạn nhất': '最近到期',
+  'Mở lại việc': '重新打开', 'Đánh dấu đã xong': '标记为已完成',
+  // ghi việc, chi tiết
+  'Chi tiết việc': '工作详情', 'Việc gì cần làm?': '需要做什么？', 'Nội dung việc': '工作内容', 'Lưu việc': '保存工作', 'Sửa chi tiết': '编辑详情',
+  'Trạng thái': '状态', 'Ngày xong': '完成日期', 'Hạn': '期限', 'Mức ưu tiên': '优先级', 'Loại việc': '类别', 'Người giao': '交办人',
+  'Khu vực / thiết bị': '区域/设备', 'Khu vực': '区域', 'VD: Quản đốc xưởng, tự phát hiện': '例：车间主任、自行发现', 'VD: Phòng máy nén, tủ điện DB-02': '例：空压机房、配电柜DB-02',
+  'Ghi chú cập nhật': '更新备注', 'VD: đã gọi nhà thầu, hẹn thứ năm': '例：已联系承包商，约周四', 'Ghi trực tiếp trong Google Sheet': '直接在Google表格中记录',
+  'Xoá việc này': '删除此工作', 'Bấm lần nữa để xoá': '再按一次删除', 'Chuyển về chưa làm': '改回未完成',
+  'Ghi nội dung việc trước đã.': '请先填写工作内容。', 'Đã ghi việc.': '已记录工作。', 'Đã lưu thay đổi.': '已保存修改。', 'Đã chuyển về chưa làm.': '已改回未完成。',
+  'Đã xoá việc.': '已删除工作。', 'Đã mở lại việc.': '已重新打开工作。', 'Hoàn tác': '撤销',
+  'Xác nhận đã xong việc này?': '确认此工作已完成？', 'Chuyển việc này về chưa làm?': '将此工作改回未完成？',
+  'Chụp ảnh': '拍照', 'Thêm ảnh': '添加照片', 'Đang tải ảnh…': '正在加载照片…', 'Đã xoá ảnh.': '已删除照片。', 'Đã thêm ảnh.': '已添加照片。',
+  'Cần có mạng để tải ảnh này lần đầu.': '首次加载此照片需要网络。', 'Không tải được ảnh. Có thể ảnh đã bị xoá trên Google Drive.': '无法加载照片，可能已在Google云端硬盘中删除。',
+  // báo cáo
+  'Báo cáo công việc': '工作报告', 'Tuần này': '本周', 'Tuần đó': '该周', 'Tháng này': '本月', 'Tháng đó': '该月',
+  'Việc mới nhận': '新接工作', 'Còn tồn': '未完成', 'Xong đúng hạn': '按期完成率', 'Tóm tắt': '摘要', 'Theo loại việc': '按类别', 'Theo người giao': '按交办人',
+  'Việc đã xong': '已完成工作', 'Việc còn tồn': '未完成工作', 'Chưa có việc nào xong trong kỳ này.': '本期没有已完成的工作。', 'Không còn việc tồn.': '没有未完成的工作。',
+  'Không có.': '无。', 'Đã sao chép báo cáo.': '已复制报告。', 'Chạm giữ trong ô chữ bên dưới để sao chép.': '长按下方文字框进行复制。',
+  'Đang tải dữ liệu lưu trữ, thử lại sau giây lát.': '正在加载归档数据，请稍后再试。', 'Chưa tạo được file Excel.': '无法生成Excel文件。',
+  'STT': '序号', 'Nội dung': '内容', 'Đúng hạn': '按期', 'Ngày ghi': '记录日期', 'Ưu tiên': '优先级', 'Tình hình': '情况', 'Còn hạn': '未到期',
+  'Chỉ số': '指标', 'Số việc': '数量', 'Cộng': '合计', 'Trong đó trễ hạn': '其中逾期',
+  // cài đặt
+  'Đồng bộ với Google Sheet': '与Google表格同步', 'Đồng bộ ngay': '立即同步', 'Đã đồng bộ xong.': '同步完成。', 'Chưa đồng bộ được.': '同步失败。',
+  'Đổi PIN': '修改PIN', 'PIN đang dùng': '当前PIN', 'PIN mới (6 số)': '新PIN（6位）', 'PIN mới': '新PIN', 'Đã đổi PIN.': '已修改PIN。',
+  'PIN đang dùng phải gồm 6 chữ số.': '当前PIN必须是6位数字。', 'PIN mới phải gồm 6 chữ số.': '新PIN必须是6位数字。', 'PIN mới đang giống PIN cũ.': '新PIN与旧PIN相同。',
+  'Chưa đổi được PIN.': '无法修改PIN。', 'Khoá app': '锁定应用', 'Khoá ngay': '立即锁定', 'Lần mở sau phải nhập PIN. Việc chưa gửi vẫn được giữ.': '下次打开需输入PIN，未发送的修改会保留。',
+  'Link Apps Script': 'Apps Script链接', 'Đổi link': '更换链接', 'Đã dán trên máy này.': '已在本机粘贴。', 'Lấy từ file config.js trên GitHub.': '来自GitHub上的config.js文件。',
+  'Chọn cách hiện chữ trong app, báo cáo, chữ sao chép và file Excel.': '选择应用、报告、复制文字和Excel文件的显示语言。',
+  'Từ khoá riêng': '自定义关键词', 'Dạy app hiểu cách bạn hay ghi. Câu có từ khoá thì app tự điền loại việc, người giao hoặc khu vực theo ý bạn.': '教应用理解你的记录习惯。句子含有关键词时，应用会按你的设置自动填写类别、交办人或区域。',
+  'Khi câu có chữ': '句子含有', 'thì điền': '则填写', 'Điền vào': '填写到', 'VD: lò hơi': '例：锅炉', 'Thêm từ khoá': '添加关键词',
+  'Người giao là, VD: Phó giám đốc': '交办人，例：副总经理', 'Khu vực là, VD: Khu lò hơi': '区域，例：锅炉区',
+  'Ghi người giao muốn điền.': '请填写交办人。', 'Ghi khu vực muốn điền.': '请填写区域。', 'Ghi từ khoá trước đã (ít nhất 2 chữ cái).': '请先填写关键词（至少2个字母）。',
+  'Lưu trữ cuối năm': '年终归档', 'Không còn việc đã xong nào cần lưu trữ.': '没有需要归档的已完成工作。', 'Đang chuyển…': '正在转移…',
+  'Bấm lần nữa để chuyển sang LuuTru': '再按一次转到归档', 'Không có việc nào cần chuyển.': '没有需要转移的工作。',
+  'Còn thay đổi chưa gửi lên Google Sheet. Cần có mạng để lưu trữ.': '还有修改未发送到Google表格，归档需要网络。',
+  'Apps Script báo lỗi.': 'Apps Script报错。', 'Hãy nhập lại PIN.': '请重新输入PIN。', 'Hãy nhập lại PIN để tiếp tục.': '请重新输入PIN以继续。',
+  // màn hình PIN
+  'Nối với Google Sheet': '连接Google表格', 'Đang kết nối Google Sheet…': '正在连接Google表格…',
+  'Chưa kết nối được': '无法连接', 'Đổi link Apps Script': '更换Apps Script链接', 'Tạo PIN 6 số': '创建6位PIN', 'PIN dùng để mở Sổ việc. Chỉ bạn biết.': 'PIN用于打开工作记录，只有你知道。',
+  'Nhập lại PIN': '再次输入PIN', 'Nhập lại 6 số vừa tạo cho chắc.': '再输入一次刚设置的6位数字。', 'Nhập PIN': '输入PIN', 'Mở Sổ việc': '打开工作记录',
+  'Xoá số vừa nhập': '删除刚输入的数字', 'Đang kiểm tra…': '正在验证…', 'Hai lần nhập không khớp. Tạo lại nhé.': '两次输入不一致，请重新创建。',
+  'Không mở được.': '无法打开。', 'Đang mở…': '正在打开…', 'Chưa có PIN trên Apps Script. Hãy tạo PIN mới.': 'Apps Script上还没有PIN，请创建新PIN。',
+  'Đây là link thử (/dev). Hãy dùng link có đuôi /exec.': '这是测试链接（/dev），请使用以 /exec 结尾的链接。',
+  'Link chưa đúng. Link phải bắt đầu bằng https://script.google.com/ và kết thúc bằng /exec.': '链接不正确，必须以 https://script.google.com/ 开头，以 /exec 结尾。',
+  // đồng bộ, lỗi mạng
+  'Máy đang mất mạng.': '设备已断网。', 'Không gọi được Apps Script. Kiểm tra mạng, link /exec và quyền truy cập “Bất kỳ ai”.': '无法连接Apps Script，请检查网络、/exec链接和“任何人”访问权限。',
+  'Link này không trả về dữ liệu của Sổ việc. Kiểm tra lại link /exec.': '此链接没有返回工作记录的数据，请检查 /exec 链接。',
+  'Trình duyệt đang chặn lưu trên máy. Việc chỉ được lưu khi có mạng.': '浏览器禁止本机存储，只有联网时才能保存。',
+  'Đang đồng bộ với Google Sheet…': '正在与Google表格同步…', 'Chưa kết nối được Google Sheet. Đang xem bản lưu trên máy.': '无法连接Google表格，正在查看本机保存的数据。',
+  'Chưa đồng bộ với Google Sheet.': '尚未与Google表格同步。', 'Bộ nhớ trình duyệt đầy, chưa lưu được trên máy.': '浏览器存储已满，无法保存在本机。',
+  'Sẽ tự gửi khi có mạng.': '联网后自动发送。'
+};
+// thông báo của Apps Script (Code.gs viết bằng tiếng Việt): dịch khi hiện ra
+const SRV = [
+  [/^Cần nhập lại PIN\.$/, '需要重新输入PIN。'], [/^PIN đã được tạo\. Hãy nhập PIN\.$/, 'PIN已创建，请输入PIN。'],
+  [/^PIN phải gồm đúng 6 chữ số\.$/, 'PIN必须是6位数字。'], [/^PIN mới phải gồm đúng 6 chữ số\.$/, '新PIN必须是6位数字。'],
+  [/^Chưa có PIN\. Hãy tạo PIN\.$/, '尚未设置PIN，请创建PIN。'], [/^Sai PIN\. Còn (\d+) lần thử\.$/, '密码错误，还可尝试$1次。'],
+  [/^Nhập sai quá (\d+) lần\. Thử lại sau (\d+) phút\.$/, '输错超过$1次，请$2分钟后再试。'], [/^PIN hiện tại không đúng\.$/, '当前PIN不正确。'],
+  [/^Không rõ yêu cầu: (.*)$/, '未知请求：$1'], [/^Yêu cầu không hợp lệ\.$/, '请求无效。'], [/^Mã việc không hợp lệ\.$/, '工作编号无效。'],
+  [/^Thiếu nội dung việc\.$/, '缺少工作内容。'], [/^Ảnh không đọc được\.$/, '无法读取照片。'], [/^Ảnh quá lớn\.$/, '照片太大。'],
+  [/^Mỗi việc chỉ giữ tối đa (\d+) ảnh\.$/, '每项工作最多保留$1张照片。'], [/^Năm lưu trữ không hợp lệ\.$/, '归档年份无效。']
+];
+const srv = m => { m = String(m || ''); for (const [r, z] of SRV) if (r.test(m)) return tx(m, m.replace(r, z)); return tx(m, Z[m] ?? m); };
+function setLang(l) {
+  if (!LANGS[l]) return; lang = l; store.set(LS.lang, l);
+  document.documentElement.lang = l === 'zh' ? 'zh-CN' : 'vi';
+  document.body.classList.toggle('bi', l === 'bi');
+  staticText();
+  for (const id of ['top', 'list', 'rp', 'heroSlot']) { const el = $('#' + id); if (el) el.innerHTML = ''; }   // màn hình đang ẩn vẽ lại khi mở
+}
+// chữ cố định trong index.html: data-t (nội dung), data-tp (placeholder), data-ta (aria-label)
+function staticText() {
+  document.querySelectorAll('[data-t]').forEach(el => { el.innerHTML = th(el.dataset.t); });
+  document.querySelectorAll('[data-tp]').forEach(el => { el.placeholder = tx(el.dataset.tp); });
+  document.querySelectorAll('[data-ta]').forEach(el => { el.setAttribute('aria-label', tx(el.dataset.ta)); });
+  document.title = tx('Sổ việc');
+}
 
 /* Ảnh và dữ liệu lưu trữ nằm trong IndexedDB (localStorage quá nhỏ cho ảnh).
  * Khoá: 'p:<mã ảnh>' ảnh chụp chưa gửi · 'c:<mã file Drive>' ảnh đã tải về · 'a:<năm>' việc lưu trữ năm đó. */
@@ -157,6 +288,7 @@ function detect(s, area) {
   return (area && rule(matcher(toks(s).replace(toks(area), ' ')))) || rule(all) || 'khac';
 }
 const catOf = t => (CAT[t.cat] ? t.cat : '') || detect(t.t, t.area);
+const catT = k => tx(CAT[k].n), catH = (k, c) => th(CAT[k].n, null, c);
 const tile = (k, sz) => { const c = CAT[k] || CAT.khac; return `<span class="tile${sz ? ' ' + sz : ''}" style="--c:${c.c};--cd:${c.d}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.p}"/></svg></span>`; };
 
 const PRI = { gap: 'Gấp', thuong: 'Thường', thap: 'Khi rảnh' };
@@ -208,7 +340,7 @@ const canSave = store.set('soviec.test', '1');
 function saveLocal() {
   const a = store.set(LS.cache, JSON.stringify({ v: 1, tasks }));
   const b = store.set(LS.out, JSON.stringify(outbox));
-  if (canSave && !(a && b)) toast('Bộ nhớ trình duyệt đầy, chưa lưu được trên máy.');
+  if (canSave && !(a && b)) toast(tx('Bộ nhớ trình duyệt đầy, chưa lưu được trên máy.'));
 }
 
 /* ---------- gọi Apps Script ---------- */
@@ -222,11 +354,11 @@ async function call(action, data) {
       body: JSON.stringify({ action, token, ...(data || {}) })
     });
   } catch (e) {
-    const er = new Error(navigator.onLine === false ? 'Máy đang mất mạng.' : 'Không gọi được Apps Script. Kiểm tra mạng, link /exec và quyền truy cập “Bất kỳ ai”.');
+    const er = new Error(tx(navigator.onLine === false ? 'Máy đang mất mạng.' : 'Không gọi được Apps Script. Kiểm tra mạng, link /exec và quyền truy cập “Bất kỳ ai”.'));
     er.net = true; throw er;
   } finally { clearTimeout(tm); }
   try { return await res.json(); } catch (e) {
-    const er = new Error('Link này không trả về dữ liệu của Sổ việc. Kiểm tra lại link /exec.');
+    const er = new Error(tx('Link này không trả về dữ liệu của Sổ việc. Kiểm tra lại link /exec.'));
     er.net = true; throw er;
   }
 }
@@ -261,8 +393,8 @@ async function flush() {
     else if (op.op === 'words') r = await call('saveWords', { words: op.words });
     else r = { ok: false, bad: true, error: 'thay đổi không rõ.' };
     if (r.auth) { const e = new Error('auth'); e.auth = true; throw e; }
-    if (!r.ok && !r.bad) { const e = new Error(r.error || 'Apps Script báo lỗi.'); throw e; }
-    if (!r.ok) toast((op.op === 'photo' ? 'Không lưu được 1 ảnh: ' : op.op === 'words' ? 'Không lưu được từ khoá: ' : 'Không lưu được 1 việc: ') + (r.error || ''));
+    if (!r.ok && !r.bad) { const e = new Error(r.error ? srv(r.error) : tx('Apps Script báo lỗi.')); throw e; }
+    if (!r.ok) toast((op.op === 'photo' ? tx('Không lưu được 1 ảnh:', '1张照片未能保存：') : op.op === 'words' ? tx('Không lưu được từ khoá:', '关键词未能保存：') : tx('Không lưu được 1 việc:', '1项工作未能保存：')) + ' ' + srv(r.error || ''));
     if (op.op === 'photo') {
       if (r.ok && r.file) {
         await cachePhoto(r.file, pic.data);
@@ -301,7 +433,7 @@ async function sync(pull) {
       if (pull) {
         const r = await call('list');
         if (r.auth) { const e = new Error('auth'); e.auth = true; throw e; }
-        if (!r.ok) throw new Error(r.error || 'Apps Script báo lỗi.');
+        if (!r.ok) throw new Error(r.error ? srv(r.error) : tx('Apps Script báo lỗi.'));
         applyServer(r.tasks);
         if (Array.isArray(r.archives)) setArch(r.archives);
         if (Array.isArray(r.words) && !outbox.some(o => o.op === 'words')) setKw(r.words);
@@ -310,7 +442,7 @@ async function sync(pull) {
       lastSync = Date.now(); store.set(LS.sync, String(lastSync));
       return pull;
     } catch (e) {
-      if (e.auth) { sstate = 'idle'; needPin('Hãy nhập lại PIN để tiếp tục.'); return false; }
+      if (e.auth) { sstate = 'idle'; needPin(tx('Hãy nhập lại PIN để tiếp tục.')); return false; }
       sstate = e.net ? 'off' : 'err'; serr = e.message;
       return false;
     }
@@ -322,14 +454,14 @@ async function sync(pull) {
 }
 function syncText() {
   const n = outbox.length, np = outbox.filter(o => o.op === 'photo').length;
-  const pics = np ? ' (có ' + np + ' ảnh)' : '';
-  if (!canSave) return ['Trình duyệt đang chặn lưu trên máy. Việc chỉ được lưu khi có mạng.', 'warn'];
-  if (sstate === 'sync') return [n ? 'Đang gửi ' + n + ' thay đổi' + pics + ' lên Google Sheet…' : 'Đang đồng bộ với Google Sheet…', ''];
-  if (n) return ['Còn ' + n + ' thay đổi' + pics + ' chưa gửi lên Google Sheet.' + (sstate === 'off' ? ' Sẽ tự gửi khi có mạng.' : sstate === 'err' ? ' ' + serr : ''), 'warn'];
-  if (sstate === 'off') return ['Chưa kết nối được Google Sheet. Đang xem bản lưu trên máy.', 'warn'];
-  if (sstate === 'err') return ['Lỗi đồng bộ: ' + serr, 'warn'];
-  if (lastSync) { const d = new Date(lastSync); return ['Đã đồng bộ với Google Sheet lúc ' + hm(d) + (ymd(d) === TODAY ? '' : ' ngày ' + dm(ymd(d))), '']; }
-  return ['Chưa đồng bộ với Google Sheet.', ''];
+  const pv0 = np ? ' (có ' + np + ' ảnh)' : '', pz = np ? '（含' + np + '张照片）' : '';
+  if (!canSave) return [tx('Trình duyệt đang chặn lưu trên máy. Việc chỉ được lưu khi có mạng.'), 'warn'];
+  if (sstate === 'sync') return [n ? tx('Đang gửi ' + n + ' thay đổi' + pv0 + ' lên Google Sheet…', '正在发送' + n + '项修改' + pz + '到Google表格…') : tx('Đang đồng bộ với Google Sheet…'), ''];
+  if (n) return [tx('Còn ' + n + ' thay đổi' + pv0 + ' chưa gửi lên Google Sheet.', '还有' + n + '项修改' + pz + '未发送到Google表格。') + (sstate === 'off' ? ' ' + tx('Sẽ tự gửi khi có mạng.') : sstate === 'err' ? ' ' + serr : ''), 'warn'];
+  if (sstate === 'off') return [tx('Chưa kết nối được Google Sheet. Đang xem bản lưu trên máy.'), 'warn'];
+  if (sstate === 'err') return [tx('Lỗi đồng bộ:', '同步错误：') + ' ' + serr, 'warn'];
+  if (lastSync) { const d = new Date(lastSync), od = ymd(d) === TODAY ? '' : dm(ymd(d)); return [tx('Đã đồng bộ với Google Sheet lúc ' + hm(d) + (od ? ' ngày ' + od : ''), '已于' + (od ? od + ' ' : '') + hm(d) + '与Google表格同步'), '']; }
+  return [tx('Chưa đồng bộ với Google Sheet.'), ''];
 }
 function drawSync() {
   const [t, c] = syncText(), el = $('#sync');
@@ -343,7 +475,7 @@ let tt;
 function toast(msg, undo) {
   const el = $('#toast'); el.textContent = '';
   const s = document.createElement('span'); s.textContent = msg; el.append(s);
-  if (undo) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Hoàn tác'; b.onclick = () => { undo(); el.hidden = true; }; el.append(b); }
+  if (undo) { const b = document.createElement('button'); b.type = 'button'; b.textContent = tx('Hoàn tác'); b.onclick = () => { undo(); el.hidden = true; }; el.append(b); }
   el.hidden = false; clearTimeout(tt); tt = setTimeout(() => { el.hidden = true; }, undo ? 5000 : 2600);
 }
 
@@ -464,7 +596,8 @@ function parse(text) {
 }
 
 /* ---------- nhóm việc ---------- */
-const dayLabel = s => { const n = diff(s, TODAY); return n === 0 ? 'hôm nay' : n === 1 ? 'hôm qua' : WD[pd(s).getDay()] + ', ' + dm(s); };
+const dayP = s => { const n = diff(s, TODAY), w = pd(s).getDay(); return n === 0 ? pair('hôm nay', '今天') : n === 1 ? pair('hôm qua', '昨天') : pair(WD[w] + ', ' + dm(s), WDZ[w] + ' ' + dm(s)); };
+const dayLabel = s => dayP(s).v;
 const open = () => tasks.filter(t => t.st !== 'xong');
 const waitDays = t => Math.max(0, diff(t.waitSince || TODAY, TODAY));
 const PO = { gap: 0, thuong: 1, thap: 2 };
@@ -483,15 +616,19 @@ function groups() {
   g.cho.sort((a, b) => waitDays(b) - waitDays(a));
   return g;
 }
-function dueText(d) { if (!d) return 'Không hạn'; const n = diff(TODAY, d); return n < 0 ? 'Trễ ' + (-n) + ' ngày' : n === 0 ? 'Hạn hôm nay' : n === 1 ? 'Hạn mai' : n === 2 ? 'Hạn ngày kia' : 'Hạn ' + WD[pd(d).getDay()] + ', ' + dm(d); }
+function dueP(d) {
+  if (!d) return pair('Không hạn'); const n = diff(TODAY, d), w = pd(d).getDay();
+  return n < 0 ? pair('Trễ ' + (-n) + ' ngày', '逾期' + (-n) + '天') : n === 0 ? pair('Hạn hôm nay', '今天到期') : n === 1 ? pair('Hạn mai', '明天到期') : n === 2 ? pair('Hạn ngày kia', '后天到期') : pair('Hạn ' + WD[w] + ', ' + dm(d), WDZ[w] + ' ' + dm(d) + '到期');
+}
+const dueText = d => tx(dueP(d));
 
 function card(t) {
   const x = t.st === 'xong', B = [];
-  if (x) B.push(`<span class="b">Xong ${esc(dayLabel(t.done))}</span>`);
-  else if (t.st === 'cho') { const n = waitDays(t); B.push(`<span class="b${n > 3 ? ' waitl' : ''}">${esc(WAIT[t.wait] || 'Đang chờ')} · ${n ? n + ' ngày' : 'từ hôm nay'}</span>`); }
-  else if (t.due) { const n = diff(TODAY, t.due); B.push(`<span class="b${n < 0 ? ' late' : n === 0 ? ' today' : ''}">${esc(dueText(t.due))}</span>`); }
-  if (!x && t.pri === 'gap') B.push('<span class="b gap">Gấp</span>');
-  if (t.st === 'lam') B.push('<span class="b lam">Đang làm</span>');
+  if (x) { const d = dayP(t.done); B.push(`<span class="b">${th('Xong ' + d.v, d.z + '完成')}</span>`); }
+  else if (t.st === 'cho') { const n = waitDays(t), w = pair(WAIT[t.wait] || 'Đang chờ'); B.push(`<span class="b${n > 3 ? ' waitl' : ''}">${th(w.v + ' · ' + (n ? n + ' ngày' : 'từ hôm nay'), w.z + ' · ' + (n ? n + '天' : '今天起'))}</span>`); }
+  else if (t.due) { const n = diff(TODAY, t.due); B.push(`<span class="b${n < 0 ? ' late' : n === 0 ? ' today' : ''}">${th(dueP(t.due))}</span>`); }
+  if (!x && t.pri === 'gap') B.push(`<span class="b gap">${th('Gấp')}</span>`);
+  if (t.st === 'lam') B.push(`<span class="b lam">${th('Đang làm')}</span>`);
   const M = [];
   if (t.by) M.push(`<span>${ic('user')}${esc(t.by)}</span>`);
   if (t.area) M.push(`<span>${ic('pin')}${esc(t.area)}</span>`);
@@ -505,7 +642,7 @@ function card(t) {
    ${B.length ? '<div class="bdg">' + B.join('') + '</div>' : ''}
    ${M.length ? '<div class="mt">' + M.join('') + '</div>' : ''}
   </div>
-  <button type="button" class="chk${t.pri === 'gap' && !x ? ' gap' : ''}" data-act="chk" aria-label="${x ? 'Mở lại việc' : 'Đánh dấu đã xong'}"><span>${ic('check')}</span></button>
+  <button type="button" class="chk${t.pri === 'gap' && !x ? ' gap' : ''}" data-act="chk" aria-label="${tx(x ? 'Mở lại việc' : 'Đánh dấu đã xong')}"><span>${ic('check')}</span></button>
  </article>`;
 }
 const sec = (k, l, body) => `<section class="grp g-${k}" id="g-${k}"><h2>${l}</h2>${body}</section>`;
@@ -514,33 +651,33 @@ const sec = (k, l, body) => `<section class="grp g-${k}" id="g-${k}"><h2>${l}</h
 let flt = 'all';
 function greet() {
   const d = new Date(), h = d.getHours();
-  const g = h < 11 ? 'Chào buổi sáng' : h < 13 ? 'Chào buổi trưa' : h < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
-  $('#greet').textContent = g + ' · ' + WDL[d.getDay()] + ', ' + dm(TODAY);
+  const g = h < 11 ? ['Chào buổi sáng', '早上好'] : h < 13 ? ['Chào buổi trưa', '中午好'] : h < 18 ? ['Chào buổi chiều', '下午好'] : ['Chào buổi tối', '晚上好'];
+  $('#greet').textContent = tx(g[0] + ' · ' + WDL[d.getDay()] + ', ' + dm(TODAY), g[1] + ' · ' + WDLZ[d.getDay()] + ' ' + dm(TODAY));
 }
 function heroHtml(g) {
   const doneToday = tasks.filter(t => t.done === TODAY).length;
   const need = g.qua.length + g.nay.length, tot = need + doneToday, p = tot ? doneToday / tot : 1, L = 2 * Math.PI * 36;
   const next = g.qua[0] || g.nay[0] || g.toi[0] || g.khong[0];
-  const ring = `<div class="ring"><svg viewBox="0 0 92 92"><circle class="t" cx="46" cy="46" r="36"/>${p > 0 ? `<circle class="v" cx="46" cy="46" r="36" stroke-dasharray="${(L * p).toFixed(1)} ${L.toFixed(1)}"/>` : ''}</svg><div>${tot ? `<b>${doneToday}/${tot}</b><span>xong</span>` : ic('check')}</div></div>`;
-  if (!tasks.length) return `<div class="hero">${ring}<div><span class="lbl">Sổ việc còn trống</span><p class="ttl">Ghi việc đầu tiên</p><p class="sub">Bấm nút + ở dưới, gõ một câu như khi ghi sổ.</p></div></div>`;
-  if (!next) return `<div class="hero">${ring}<div><span class="lbl">Tuyệt vời</span><p class="ttl">Không còn việc nào tồn</p><p class="sub">Có việc mới thì bấm nút + bên dưới.</p></div></div>`;
-  const why = next.due && next.due < TODAY ? 'Đã trễ hạn' : next.due === TODAY ? 'Đến hạn hôm nay' : 'Việc gần hạn nhất';
-  const sub = [dueText(next.due), next.area].filter(Boolean).join(' · ');
-  return `<div class="hero" data-id="${esc(next.id)}">${ring}<div><span class="lbl">Nên làm trước · ${why}</span><p class="ttl">${esc(next.t)}</p><p class="sub">${esc(sub)}</p><div class="hb"><button type="button" class="btn w sm" data-act="chk">Đã xong</button><button type="button" class="btn o sm" data-act="open">Chi tiết</button></div></div></div>`;
+  const ring = `<div class="ring"><svg viewBox="0 0 92 92"><circle class="t" cx="46" cy="46" r="36"/>${p > 0 ? `<circle class="v" cx="46" cy="46" r="36" stroke-dasharray="${(L * p).toFixed(1)} ${L.toFixed(1)}"/>` : ''}</svg><div>${tot ? `<b>${doneToday}/${tot}</b><span>${tx('xong', '完成')}</span>` : ic('check')}</div></div>`;
+  if (!tasks.length) return `<div class="hero">${ring}<div><span class="lbl">${th('Sổ việc còn trống')}</span><p class="ttl">${th('Ghi việc đầu tiên')}</p><p class="sub">${th('Bấm nút + ở dưới, gõ một câu như khi ghi sổ.')}</p></div></div>`;
+  if (!next) return `<div class="hero">${ring}<div><span class="lbl">${th('Tuyệt vời')}</span><p class="ttl">${th('Không còn việc nào tồn')}</p><p class="sub">${th('Có việc mới thì bấm nút + bên dưới.')}</p></div></div>`;
+  const why = pair(next.due && next.due < TODAY ? 'Đã trễ hạn' : next.due === TODAY ? 'Đến hạn hôm nay' : 'Việc gần hạn nhất');
+  const sub = pj([dueP(next.due), ...(next.area ? [own(next.area)] : [])], ' · ');
+  return `<div class="hero" data-id="${esc(next.id)}">${ring}<div><span class="lbl">${th('Nên làm trước · ' + why.v, '优先处理 · ' + why.z)}</span><p class="ttl">${esc(next.t)}</p><p class="sub">${th(sub)}</p><div class="hb"><button type="button" class="btn w sm" data-act="chk">${th('Đã xong')}</button><button type="button" class="btn o sm" data-act="open">${th('Chi tiết')}</button></div></div></div>`;
 }
 const tip = (i, c, h, attr) => `<button type="button" class="tip" ${attr}><span class="ti ${c}">${ic(i)}</span><span>${h}</span>${ic('chev', 'mute')}</button>`;
 function tipsHtml() {
   const L = [];
   open().filter(t => t.st === 'cho' && waitDays(t) > 3).sort((a, b) => waitDays(b) - waitDays(a)).slice(0, 2)
-    .forEach(t => L.push(tip('clock', 'warm', `<b>${esc(WAIT[t.wait] || 'Đang chờ')} ${waitDays(t)} ngày:</b> ${esc(t.t)}. Nên hỏi lại.`, `data-act="open" data-id="${esc(t.id)}"`)));
+    .forEach(t => { const w = pair(WAIT[t.wait] || 'Đang chờ'), n = waitDays(t); L.push(tip('clock', 'warm', `<b>${th(w.v + ' ' + n + ' ngày:', w.z + n + '天：')}</b> ${esc(t.t)}. ${th('Nên hỏi lại.', '应再询问。')}`, `data-act="open" data-id="${esc(t.id)}"`)); });
   if (tasks.length) {
     const d = pd(TODAY), wd = d.getDay(), day = d.getDate(), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    if (wd === 6 || wd === 0) L.push(tip('chart', 'cool', '<b>Báo cáo tuần này</b> đã sẵn sàng', 'data-rp="week|0"'));
-    if (wd === 1) L.push(tip('chart', 'cool', '<b>Báo cáo tuần trước</b> đã sẵn sàng', 'data-rp="week|-1"'));
-    if (day >= last - 1) L.push(tip('chart', 'cool', `<b>Báo cáo tháng ${d.getMonth() + 1}</b> đã sẵn sàng`, 'data-rp="month|0"'));
-    if (day <= 3) L.push(tip('chart', 'cool', '<b>Báo cáo tháng trước</b> đã sẵn sàng', 'data-rp="month|-1"'));
+    if (wd === 6 || wd === 0) L.push(tip('chart', 'cool', thr('<b>Báo cáo tuần này</b> đã sẵn sàng', '<b>本周报告</b>已就绪'), 'data-rp="week|0"'));
+    if (wd === 1) L.push(tip('chart', 'cool', thr('<b>Báo cáo tuần trước</b> đã sẵn sàng', '<b>上周报告</b>已就绪'), 'data-rp="week|-1"'));
+    if (day >= last - 1) L.push(tip('chart', 'cool', thr(`<b>Báo cáo tháng ${d.getMonth() + 1}</b> đã sẵn sàng`, `<b>${d.getMonth() + 1}月报告</b>已就绪`), 'data-rp="month|0"'));
+    if (day <= 3) L.push(tip('chart', 'cool', thr('<b>Báo cáo tháng trước</b> đã sẵn sàng', '<b>上月报告</b>已就绪'), 'data-rp="month|-1"'));
     const A = archInfo();
-    if (A.old) L.push(tip('arch', 'cool', `<b>Lưu trữ năm cũ:</b> có ${A.old} việc đã xong từ năm ${A.oldYear} trở về trước. Chuyển sang trang lưu trữ cho app nhẹ.`, 'data-go="arch"'));
+    if (A.old) L.push(tip('arch', 'cool', thr(`<b>Lưu trữ năm cũ:</b> có ${A.old} việc đã xong từ năm ${A.oldYear} trở về trước. Chuyển sang trang lưu trữ cho app nhẹ.`, `<b>旧年归档：</b>有${A.old}项${A.oldYear}年及以前已完成的工作，转到归档页可让应用更轻快。`, 'b'), 'data-go="arch"'));
   }
   return L.length ? '<div class="tips">' + L.join('') + '</div>' : '';
 }
@@ -548,36 +685,36 @@ function renderViec() {
   const g = groups(), q = norm($('#q').value.trim());
   const need = g.qua.length + g.nay.length, op = open().length;
   if (!loaded && !tasks.length) {
-    $('#h1').textContent = 'Sổ việc';
+    $('#h1').innerHTML = th('Sổ việc');
     $('#heroSlot').innerHTML = ''; $('#top').innerHTML = '';
     $('#list').innerHTML = sstate === 'off' || sstate === 'err'
-      ? `<div class="empty big">Chưa tải được việc từ Google Sheet.<br><button type="button" class="btn wide" id="retry">Thử lại</button></div>`
-      : '<div class="empty big">Đang tải việc từ Google Sheet…</div>';
+      ? `<div class="empty big">${th('Chưa tải được việc từ Google Sheet.', null, 'b')}<br><button type="button" class="btn wide" id="retry">${th('Thử lại')}</button></div>`
+      : `<div class="empty big">${th('Đang tải việc từ Google Sheet…', null, 'b')}</div>`;
     return;
   }
-  $('#h1').textContent = need ? 'Hôm nay cần xử lý ' + need + ' việc' : op ? 'Hôm nay không có việc đến hạn' : tasks.length ? 'Đã xong hết việc' : 'Sổ việc còn trống';
+  $('#h1').innerHTML = need ? th('Hôm nay cần xử lý ' + need + ' việc', '今天需处理' + need + '项工作', 'b') : th(op ? 'Hôm nay không có việc đến hạn' : tasks.length ? 'Đã xong hết việc' : 'Sổ việc còn trống', null, 'b');
   if (q) {
     $('#top').innerHTML = ''; $('#heroSlot').innerHTML = '';
     const r = tasks.filter(t => norm([t.t, t.by, t.area, CAT[catOf(t)].n, ...t.notes.map(n => n.x)].join(' ')).includes(q)).sort((a, b) => (a.st === 'xong') - (b.st === 'xong') || sortT(a, b));
-    $('#list').innerHTML = sec('kq', 'Kết quả tìm · ' + r.length, r.map(card).join('') || '<p class="empty">Không thấy việc nào khớp.</p>');
+    $('#list').innerHTML = sec('kq', th('Kết quả tìm · ' + r.length, '搜索结果 · ' + r.length), r.map(card).join('') || `<p class="empty">${th('Không thấy việc nào khớp.')}</p>`);
     return;
   }
   const F = [['all', 'Tất cả', op], ['qua', 'Trễ hạn', g.qua.length], ['nay', 'Hôm nay', g.nay.length], ['cho', 'Đang chờ', g.cho.length], ['xong', 'Đã xong', null]];
   $('#heroSlot').innerHTML = heroHtml(g);
-  $('#top').innerHTML = tipsHtml() + (tasks.length ? '<div class="flt" role="group" aria-label="Lọc việc">' + F.map(([k, l, n]) => `<button type="button" class="f${n === null ? ' nc' : ''}${k === 'qua' && n ? ' hot' : ''}" data-f="${k}" aria-pressed="${flt === k}">${l}${n === null ? '' : '<i>' + n + '</i>'}</button>`).join('') + '</div>' : '');
+  $('#top').innerHTML = tipsHtml() + (tasks.length ? `<div class="flt" role="group" aria-label="${tx('Lọc việc')}">` + F.map(([k, l, n]) => `<button type="button" class="f${n === null ? ' nc' : ''}${k === 'qua' && n ? ' hot' : ''}" data-f="${k}" aria-pressed="${flt === k}">${th(l)}${n === null ? '' : '<i>' + n + '</i>'}</button>`).join('') + '</div>' : '');
   let h = '';
   if (!tasks.length) h = '';
   else if (flt === 'all') {
     h = [['qua', 'Trễ hạn'], ['nay', 'Hôm nay'], ['toi', 'Sắp tới'], ['cho', 'Đang chờ người khác'], ['khong', 'Chưa đặt hạn']]
-      .filter(([k]) => g[k].length).map(([k, l]) => sec(k, l + ' · ' + g[k].length, g[k].map(card).join(''))).join('');
-    if (!h) h = '<div class="empty big">Không còn việc nào tồn.</div>';
+      .filter(([k]) => g[k].length).map(([k, l]) => sec(k, th(l) + ' · ' + g[k].length, g[k].map(card).join(''))).join('');
+    if (!h) h = `<div class="empty big">${th('Không còn việc nào tồn.')}</div>`;
   } else if (flt === 'xong') {
     const by = {};
     tasks.filter(t => t.st === 'xong' && t.done).sort((a, b) => b.done.localeCompare(a.done)).slice(0, 300).forEach(t => { (by[t.done] = by[t.done] || []).push(t); });
     const ks = Object.keys(by).sort().reverse();
-    h = ks.length ? ks.map(k => sec('d' + k, cap(dayLabel(k)) + ' · ' + by[k].length, by[k].map(card).join(''))).join('') : '<div class="empty big">Chưa có việc nào xong.</div>';
+    h = ks.length ? ks.map(k => { const d = dayP(k); return sec('d' + k, th(cap(d.v), d.z) + ' · ' + by[k].length, by[k].map(card).join('')); }).join('') : `<div class="empty big">${th('Chưa có việc nào xong.')}</div>`;
   } else {
-    h = g[flt].length ? '<div class="grp g-' + flt + '">' + g[flt].map(card).join('') + '</div>' : '<div class="empty big">Không có việc nào ở đây.</div>';
+    h = g[flt].length ? '<div class="grp g-' + flt + '">' + g[flt].map(card).join('') + '</div>' : `<div class="empty big">${th('Không có việc nào ở đây.')}</div>`;
   }
   $('#list').innerHTML = h;
 }
@@ -602,7 +739,7 @@ async function loadArch(y, force) {
   try {
     if (!token) throw new Error('auth');
     const r = await call('listArchive', { year: y });
-    if (!r.ok) throw new Error(r.error || 'Apps Script báo lỗi.');
+    if (!r.ok) throw new Error(r.error ? srv(r.error) : tx('Apps Script báo lỗi.'));
     ARCH[y] = (r.tasks || []).map(clean);
     db.set('a:' + y, { at: Date.now(), tasks: ARCH[y] });
   } catch (e) { ARCH[y] = c && Array.isArray(c.tasks) ? c.tasks.map(clean) : 'fail'; }
@@ -625,8 +762,9 @@ function reportSrc(s) {
 let rp = { mode: 'week', off: 0 };
 function calc() {
   let s, e, label, range;
-  if (rp.mode === 'week') { s = add(weekStart(TODAY), rp.off * 7); e = add(s, 6); range = dm(s) + ' – ' + dm(e) + '/' + pd(e).getFullYear(); label = 'Tuần ' + range; }
-  else { const d = pd(TODAY), f = new Date(d.getFullYear(), d.getMonth() + rp.off, 1), l = new Date(f.getFullYear(), f.getMonth() + 1, 0); s = ymd(f); e = ymd(l); range = (f.getMonth() + 1) + '/' + f.getFullYear(); label = 'Tháng ' + range; }
+  let rz;
+  if (rp.mode === 'week') { s = add(weekStart(TODAY), rp.off * 7); e = add(s, 6); range = rz = dm(s) + ' – ' + dm(e) + '/' + pd(e).getFullYear(); label = pair('Tuần ' + range, '周 ' + range); }
+  else { const d = pd(TODAY), f = new Date(d.getFullYear(), d.getMonth() + rp.off, 1), l = new Date(f.getFullYear(), f.getMonth() + 1, 0); s = ymd(f); e = ymd(l); range = (f.getMonth() + 1) + '/' + f.getFullYear(); rz = f.getFullYear() + '年' + (f.getMonth() + 1) + '月'; label = pair('Tháng ' + range, rz); }
   const cd = t => t.created.slice(0, 10);
   const R = reportSrc(s), all = R.src;
   const moi = all.filter(t => cd(t) >= s && cd(t) <= e);
@@ -637,78 +775,86 @@ function calc() {
   const wd = xong.filter(t => t.due), ok = wd.filter(t => t.done <= t.due).length;
   const pct = wd.length ? Math.round(ok / wd.length * 100) + '%' : '—';
   const tally = f => { const m = {}; for (const t of xong) { const k = f(t); (m[k] = m[k] || { x: 0, t: 0 }).x++; } for (const t of ton) { const k = f(t); (m[k] = m[k] || { x: 0, t: 0 }).t++; } return Object.entries(m).sort((a, b) => (b[1].x + b[1].t) - (a[1].x + a[1].t)); };
-  const cats = tally(catOf), giv = tally(t => t.by || 'Chưa ghi người giao');
+  const cats = tally(catOf), giv = tally(t => t.by || NOBY);
   const mx = a => Math.max(1, ...a.map(([, v]) => v.x + v.t));
-  return { s, e, label, range, moi, xong, ton, tre, pct, cats, giv, mc: mx(cats), mg: mx(giv), cut, R };
+  return { s, e, label, range, rz, moi, xong, ton, tre, pct, cats, giv, mc: mx(cats), mg: mx(giv), cut, R };
 }
+const NOBY = 'Chưa ghi người giao';
+const byT = k => k === NOBY ? tx(k) : k;
+/** tình hình việc còn tồn: { v: tiếng Việt, z: tiếng Trung } */
 function tonStatus(t, cut) {
   const p = [];
-  if (t.st === 'cho') p.push(WAIT[t.wait] || 'Đang chờ'); else if (t.st === 'lam') p.push('Đang làm');
-  p.push(t.due ? (t.due < cut ? 'Trễ hạn ' : 'Hạn ') + dm(t.due) : 'Chưa đặt hạn');
-  if (t.by) p.push(t.by);
-  return p.join(' · ');
+  if (t.st === 'cho') p.push(pair(WAIT[t.wait] || 'Đang chờ')); else if (t.st === 'lam') p.push(pair('Đang làm'));
+  p.push(t.due ? (t.due < cut ? pair('Trễ hạn ' + dm(t.due), '逾期 ' + dm(t.due)) : pair('Hạn ' + dm(t.due), '期限 ' + dm(t.due))) : pair('Chưa đặt hạn'));
+  if (t.by) p.push(own(byT(t.by)));
+  return pj(p, ' · ');
 }
+/** đoạn tóm tắt tự viết, cả hai thứ tiếng */
 function story(P) {
-  const L = [];
-  L.push(P.xong.length ? `Đã xong ${P.xong.length} việc${P.pct !== '—' ? ', ' + P.pct + ' xong đúng hạn' : ''}.` : 'Chưa có việc nào xong trong kỳ này.');
+  const V = [], C = [], nx = P.xong.length, nt = P.ton.length, nl = P.tre.length;
+  V.push(nx ? `Đã xong ${nx} việc${P.pct !== '—' ? ', ' + P.pct + ' xong đúng hạn' : ''}.` : 'Chưa có việc nào xong trong kỳ này.');
+  C.push(nx ? `已完成${nx}项工作${P.pct !== '—' ? '，按期完成率' + P.pct : ''}。` : '本期没有已完成的工作。');
   const top = [...P.cats].sort((a, b) => b[1].x - a[1].x)[0];
-  if (top && top[1].x > 1) L.push(`Làm nhiều nhất là việc ${CAT[top[0]].n.toLowerCase()} (${top[1].x} việc).`);
-  L.push(P.ton.length ? `Còn ${P.ton.length} việc tồn${P.tre.length ? ', trong đó ' + P.tre.length + ' việc đã trễ hạn' : ''}.` : 'Không còn việc tồn.');
+  if (top && top[1].x > 1) { V.push(`Làm nhiều nhất là việc ${CAT[top[0]].n.toLowerCase()} (${top[1].x} việc).`); C.push(`完成最多的是${Z[CAT[top[0]].n]}类工作（${top[1].x}项）。`); }
+  V.push(nt ? `Còn ${nt} việc tồn${nl ? ', trong đó ' + nl + ' việc đã trễ hạn' : ''}.` : 'Không còn việc tồn.');
+  C.push(nt ? `尚有${nt}项未完成${nl ? '，其中' + nl + '项已逾期' : ''}。` : '没有未完成的工作。');
   const w = P.ton.filter(t => t.st === 'cho').sort((a, b) => waitDays(b) - waitDays(a))[0];
-  if (w && waitDays(w) > 0) L.push(`Chờ lâu nhất: ${w.t} (${waitDays(w)} ngày).`);
-  return L.join(' ');
+  if (w && waitDays(w) > 0) { V.push(`Chờ lâu nhất: ${w.t} (${waitDays(w)} ngày).`); C.push(`等待最久：${w.t}（${waitDays(w)}天）。`); }
+  return { v: V.join(' '), z: C.join('') };
 }
 function bars(P) {
   const b = [];
-  if (rp.mode === 'week') { for (let i = 0; i < 7; i++) { const d = add(P.s, i); b.push({ l: WD[pd(d).getDay()], n: P.xong.filter(t => t.done === d).length, on: d === TODAY }); } }
+  if (rp.mode === 'week') { for (let i = 0; i < 7; i++) { const d = add(P.s, i), w = pd(d).getDay(); b.push({ l: lang === 'zh' ? WDZ[w] : WD[w], n: P.xong.filter(t => t.done === d).length, on: d === TODAY }); } }
   else {
     const f = pd(P.s), off = (f.getDay() + 6) % 7, last = pd(P.e).getDate(), nw = Math.ceil((last + off) / 7);
-    for (let w = 0; w < nw; w++) b.push({ l: 'Tuần ' + (w + 1), n: 0, on: false });
+    for (let w = 0; w < nw; w++) b.push({ l: lang === 'zh' ? '第' + (w + 1) + '周' : lang === 'bi' ? 'T.' + (w + 1) : 'Tuần ' + (w + 1), n: 0, on: false });
     for (const t of P.xong) b[Math.floor((pd(t.done).getDate() - 1 + off) / 7)].n++;
     if (TODAY >= P.s && TODAY <= P.e) b[Math.floor((pd(TODAY).getDate() - 1 + off) / 7)].on = true;
   }
   const mx = Math.max(1, ...b.map(x => x.n));
   return '<div class="chart">' + b.map(x => `<div class="cb${x.on ? ' on' : ''}"><em>${x.n || ''}</em><span style="height:${Math.max(4, Math.round(x.n / mx * 84))}px"></span><small>${x.l}</small></div>`).join('') + '</div>';
 }
-const barRow = (lead, name, v, m) => `<div class="cr">${lead}<div><div class="bl"><span>${esc(name)}</span><span class="mute">${v.x} xong${v.t ? ' · ' + v.t + ' tồn' : ''}</span></div><div class="trk"><span class="a" style="width:${v.x / m * 100}%"></span><span class="b2" style="width:${v.t / m * 100}%"></span></div></div></div>`;
+const barRow = (lead, name, v, m) => `<div class="cr">${lead}<div><div class="bl"><span>${esc(name)}</span><span class="mute">${esc(tx(v.x + ' xong' + (v.t ? ' · ' + v.t + ' tồn' : ''), v.x + '完成' + (v.t ? ' · ' + v.t + '未完成' : '')))}</span></div><div class="trk"><span class="a" style="width:${v.x / m * 100}%"></span><span class="b2" style="width:${v.t / m * 100}%"></span></div></div></div>`;
 function renderReport() {
   const P = calc(), cur = rp.off === 0;
-  $('#h1').textContent = 'Báo cáo công việc'; $('#heroSlot').innerHTML = '';
-  $('#rp-l').textContent = P.label;
+  $('#h1').innerHTML = th('Báo cáo công việc', null, 'b'); $('#heroSlot').innerHTML = '';
+  $('#rp-l').innerHTML = th(P.label, null, 'b');
   $('#rp-next').disabled = rp.off >= 0;
   document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === rp.mode)));
-  const kname = rp.mode === 'week' ? (cur ? 'Tuần này' : 'Tuần đó') : (cur ? 'Tháng này' : 'Tháng đó');
+  const kname = pair(rp.mode === 'week' ? (cur ? 'Tuần này' : 'Tuần đó') : (cur ? 'Tháng này' : 'Tháng đó'));
   const li = t => P.R.have.has(t.id) ? `data-act="open" data-id="${esc(t.id)}" tabindex="0"` : 'class="ar"';
-  const note = P.R.wait.length ? `<p class="hint">Đang tải dữ liệu lưu trữ năm ${P.R.wait.join(', ')}…</p>`
-    : P.R.fail.length ? `<p class="hint warn">Chưa tải được trang lưu trữ năm ${P.R.fail.join(', ')} (cần mạng). Số liệu kỳ này có thể thiếu. <button type="button" class="lnk" id="arch-retry">Thử lại</button></p>` : '';
-  $('#rp').innerHTML = note + `<div class="rhero"><span class="lbl">${kname} bạn đã xong</span><div class="big"><b>${P.xong.length}</b>việc</div>${bars(P)}</div>
+  const note = P.R.wait.length ? `<p class="hint">${th('Đang tải dữ liệu lưu trữ năm ' + P.R.wait.join(', ') + '…', '正在加载' + P.R.wait.join('、') + '年归档数据…')}</p>`
+    : P.R.fail.length ? `<p class="hint warn">${th('Chưa tải được trang lưu trữ năm ' + P.R.fail.join(', ') + ' (cần mạng). Số liệu kỳ này có thể thiếu.', '无法加载' + P.R.fail.join('、') + '年归档页（需要网络），本期数据可能不完整。')} <button type="button" class="lnk" id="arch-retry">${th('Thử lại')}</button></p>` : '';
+  const st = story(P);
+  $('#rp').innerHTML = note + `<div class="rhero"><span class="lbl">${th(kname.v + ' bạn đã xong', kname.z + '已完成')}</span><div class="big"><b>${P.xong.length}</b>${th('việc', '项')}</div>${bars(P)}</div>
  <div class="kpis">
-  <div class="kpi"><b>${P.moi.length}</b><span>Việc mới nhận</span></div>
-  <div class="kpi"><b>${P.ton.length}</b><span>Còn tồn${P.tre.length ? '<br><em class="warn">' + P.tre.length + ' trễ hạn</em>' : ''}</span></div>
-  <div class="kpi"><b>${P.pct}</b><span>Xong đúng hạn</span></div>
+  <div class="kpi"><b>${P.moi.length}</b><span>${th('Việc mới nhận', null, 'b')}</span></div>
+  <div class="kpi"><b>${P.ton.length}</b><span>${th('Còn tồn', null, 'b')}${P.tre.length ? '<br><em class="warn">' + th(P.tre.length + ' trễ hạn', P.tre.length + '项逾期') + '</em>' : ''}</span></div>
+  <div class="kpi"><b>${P.pct}</b><span>${th('Xong đúng hạn', null, 'b')}</span></div>
  </div>
- <h3>Tóm tắt</h3><p class="story">${esc(story(P))}</p>
- ${P.cats.length ? '<h3>Theo loại việc</h3>' + P.cats.map(([k, v]) => barRow(tile(k, 'sm'), CAT[k].n, v, P.mc)).join('') : ''}
- ${P.giv.length ? '<h3>Theo người giao</h3>' + P.giv.map(([k, v]) => barRow(`<span class="tile sm" style="--c:#5a6478;--cd:#a3adc2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${I.user}"/></svg></span>`, k, v, P.mg)).join('') : ''}
- <h3>Việc đã xong · ${P.xong.length}</h3>
- ${P.xong.length ? '<ul class="rl">' + P.xong.map(t => `<li ${li(t)}>${tile(catOf(t), 'sm')}<span>${esc(t.t)}<small>${esc([dm(t.done), t.by].filter(Boolean).join(' · '))}</small></span></li>`).join('') + '</ul>' : '<p class="empty">Chưa có việc nào xong trong kỳ này.</p>'}
- <h3>Việc còn tồn · ${P.ton.length}</h3>
- ${P.ton.length ? '<ul class="rl">' + P.ton.map(t => `<li ${li(t)}>${tile(catOf(t), 'sm')}<span>${esc(t.t)}<small class="${t.due && t.due < P.cut ? 'warn' : ''}">${esc(tonStatus(t, P.cut))}</small></span></li>`).join('') + '</ul>' : '<p class="empty">Không còn việc tồn.</p>'}`;
+ <h3>${th('Tóm tắt')}</h3><p class="story">${th(st, null, 'b')}</p>
+ ${P.cats.length ? `<h3>${th('Theo loại việc')}</h3>` + P.cats.map(([k, v]) => barRow(tile(k, 'sm'), catT(k), v, P.mc)).join('') : ''}
+ ${P.giv.length ? `<h3>${th('Theo người giao')}</h3>` + P.giv.map(([k, v]) => barRow(`<span class="tile sm" style="--c:#5a6478;--cd:#a3adc2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${I.user}"/></svg></span>`, byT(k), v, P.mg)).join('') : ''}
+ <h3>${th('Việc đã xong')} · ${P.xong.length}</h3>
+ ${P.xong.length ? '<ul class="rl">' + P.xong.map(t => `<li ${li(t)}>${tile(catOf(t), 'sm')}<span>${esc(t.t)}<small>${esc([dm(t.done), t.by].filter(Boolean).join(' · '))}</small></span></li>`).join('') + '</ul>' : `<p class="empty">${th('Chưa có việc nào xong trong kỳ này.')}</p>`}
+ <h3>${th('Việc còn tồn')} · ${P.ton.length}</h3>
+ ${P.ton.length ? '<ul class="rl">' + P.ton.map(t => `<li ${li(t)}>${tile(catOf(t), 'sm')}<span>${esc(t.t)}<small class="${t.due && t.due < P.cut ? 'warn' : ''}">${esc(tx(tonStatus(t, P.cut)))}</small></span></li>`).join('') + '</ul>' : `<p class="empty">${th('Không còn việc tồn.')}</p>`}`;
   $('#copytxt').hidden = true;
 }
+const titleP = P => rp.mode === 'week' ? pair('BÁO CÁO CÔNG VIỆC TUẦN ' + P.range, '工作周报 ' + P.rz) : pair('BÁO CÁO CÔNG VIỆC THÁNG ' + P.range, P.rz + '工作月报');
 function reportText() {
-  const P = calc(), L = [];
-  L.push('BÁO CÁO CÔNG VIỆC ' + (rp.mode === 'week' ? 'TUẦN ' : 'THÁNG ') + P.range, '');
-  L.push(story(P), '');
-  L.push('- Việc mới nhận: ' + P.moi.length);
-  L.push('- Đã xong: ' + P.xong.length + (P.pct !== '—' ? ' (đúng hạn ' + P.pct + ')' : ''));
-  L.push('- Còn tồn: ' + P.ton.length + (P.tre.length ? ' (trễ hạn ' + P.tre.length + ')' : ''), '');
-  L.push('I. VIỆC ĐÃ XONG');
+  const P = calc(), L = [], st = story(P);
+  L.push(tx(titleP(P)), '');
+  if (lang === 'bi') L.push(st.v, st.z, ''); else L.push(tx(st), '');
+  L.push('- ' + tx('Việc mới nhận') + ': ' + P.moi.length);
+  L.push('- ' + tx('Đã xong') + ': ' + P.xong.length + (P.pct !== '—' ? ' (' + tx('đúng hạn', '按期') + ' ' + P.pct + ')' : ''));
+  L.push('- ' + tx('Còn tồn') + ': ' + P.ton.length + (P.tre.length ? ' (' + tx('trễ hạn', '逾期') + ' ' + P.tre.length + ')' : ''), '');
+  L.push('I. ' + tx('VIỆC ĐÃ XONG', '已完成工作'));
   P.xong.forEach((t, i) => L.push((i + 1) + '. ' + dm(t.done) + ' – ' + t.t + (t.by ? ' (' + t.by + ')' : '')));
-  if (!P.xong.length) L.push('Không có.');
-  L.push('', 'II. VIỆC CÒN TỒN');
-  P.ton.forEach((t, i) => L.push((i + 1) + '. ' + t.t + ' – ' + tonStatus(t, P.cut)));
-  if (!P.ton.length) L.push('Không có.');
+  if (!P.xong.length) L.push(tx('Không có.'));
+  L.push('', 'II. ' + tx('VIỆC CÒN TỒN', '未完成工作'));
+  P.ton.forEach((t, i) => L.push((i + 1) + '. ' + t.t + ' – ' + tx(tonStatus(t, P.cut))));
+  if (!P.ton.length) L.push(tx('Không có.'));
   return L.join('\n');
 }
 
@@ -795,48 +941,54 @@ const noteLines = t => t.notes.map(n => (n.at ? at2(n.at) + ': ' : '') + n.x).jo
 /** Báo cáo kỳ đang xem → file Excel 3 trang: Tóm tắt, Việc đã xong, Việc còn tồn. */
 function reportXlsx() {
   const P = calc(), wk = rp.mode === 'week', now = new Date();
-  const H = a => a.map(v => ({ v, s: 'h' })), T = v => ({ v, s: 't' }), N = v => ({ v, s: 'n' });
+  // song ngữ: tiêu đề cột hai dòng (tiếng Việt / tiếng Trung), chữ trong ô “tiếng Việt / tiếng Trung”
+  const hx = (v, z) => { const p = pair(v, z); return lang === 'bi' && p.z != null && p.z !== p.v ? p.v + '\n' + p.z : tx(p); };
+  const H = a => a.map(v => ({ v: hx(v), s: 'h' })), T = v => ({ v, s: 't' }), N = v => ({ v, s: 'n' });
   const sec = (v, w) => [{ v, s: 'sec' }, ...Array(w - 1).fill({ v: '', s: 'sec' })];
-  const st = story(P), lines = Math.max(2, Math.ceil(st.length / 95));
+  const sp = story(P), st = lang === 'bi' ? sp.v + '\n' + sp.z : tx(sp), lines = Math.max(2, Math.ceil(sp.v.length / 95) + (lang === 'bi' ? Math.ceil(sp.z.length / 50) : 0));
   const tally = (head, list, name) => [H([head, 'Đã xong', 'Còn tồn', 'Cộng']), ...list.map(([k, v]) => [T(name(k)), N(v.x), N(v.t), N(v.x + v.t)])];
   const sum = [
-    [{ v: 'BÁO CÁO CÔNG VIỆC ' + (wk ? 'TUẦN ' : 'THÁNG ') + P.range, s: 'title' }],
-    [{ v: 'Từ ' + dmy(P.s) + ' đến ' + dmy(P.e) + ' · Xuất từ Sổ việc lúc ' + hm(now) + ' ngày ' + dmy(ymd(now)), s: 'mute' }],
+    [{ v: tx(titleP(P)), s: 'title' }],
+    [{ v: tx('Từ ' + dmy(P.s) + ' đến ' + dmy(P.e) + ' · Xuất từ Sổ việc lúc ' + hm(now) + ' ngày ' + dmy(ymd(now)), dmy(P.s) + ' 至 ' + dmy(P.e) + ' · 导出于 ' + dmy(ymd(now)) + ' ' + hm(now)), s: 'mute' }],
     [],
-    sec('Tóm tắt', 4),
+    sec(tx('Tóm tắt'), 4),
     [{ v: st, s: 'para' }],
     [],
     H(['Chỉ số', 'Số việc']),
-    [T('Việc mới nhận'), N(P.moi.length)], [T('Đã xong'), N(P.xong.length)], [T('Xong đúng hạn'), N(P.pct)],
-    [T('Còn tồn'), N(P.ton.length)], [P.tre.length ? { v: 'Trong đó trễ hạn', s: 'late' } : T('Trong đó trễ hạn'), N(P.tre.length)],
-    [], ...tally('Loại việc', P.cats, k => CAT[k].n),
-    [], ...tally('Người giao', P.giv, k => k)
+    [T(tx('Việc mới nhận')), N(P.moi.length)], [T(tx('Đã xong')), N(P.xong.length)], [T(tx('Xong đúng hạn')), N(P.pct)],
+    [T(tx('Còn tồn')), N(P.ton.length)], [P.tre.length ? { v: tx('Trong đó trễ hạn'), s: 'late' } : T(tx('Trong đó trễ hạn')), N(P.tre.length)],
+    [], ...tally('Loại việc', P.cats, catT),
+    [], ...tally('Người giao', P.giv, byT)
   ];
   const ht = {}; ht[4] = 15 * lines + 4;
+  if (lang === 'bi') ht[6] = ht[13] = ht[14 + P.cats.length + 1] = 30;
+  const late1 = (v, z) => ({ v: tx(v, z), s: 'late' });
   const xong = [H(['STT', 'Ngày xong', 'Nội dung', 'Loại việc', 'Người giao', 'Khu vực / thiết bị', 'Hạn', 'Đúng hạn', 'Ngày ghi', 'Ghi chú cập nhật'])]
     .concat(P.xong.map((t, i) => {
-      const late = t.due && t.done > t.due;
-      return [N(i + 1), { d: t.done }, T(t.t), T(CAT[catOf(t)].n), T(t.by), T(t.area), { d: t.due }, t.due ? (late ? { v: 'Trễ ' + diff(t.due, t.done) + ' ngày', s: 'late' } : N('Đúng hạn')) : N(''), { d: t.created.slice(0, 10) }, T(noteLines(t))];
+      const late = t.due && t.done > t.due, n = diff(t.due, t.done);
+      return [N(i + 1), { d: t.done }, T(t.t), T(catT(catOf(t))), T(t.by), T(t.area), { d: t.due }, t.due ? (late ? late1('Trễ ' + n + ' ngày', '逾期' + n + '天') : N(tx('Đúng hạn'))) : N(''), { d: t.created.slice(0, 10) }, T(noteLines(t))];
     }));
   const ton = [H(['STT', 'Nội dung', 'Loại việc', 'Người giao', 'Khu vực / thiết bị', 'Ngày ghi', 'Hạn', 'Ưu tiên', 'Trạng thái', 'Tình hình', 'Ghi chú cập nhật'])]
     .concat(P.ton.map((t, i) => {
-      const late = t.due && t.due < P.cut, ref = P.cut > TODAY ? TODAY : add(P.cut, -1);
-      const how = late ? { v: 'Trễ ' + Math.max(1, diff(t.due, ref)) + ' ngày', s: 'late' } : t.st === 'cho' ? T((WAIT[t.wait] || 'Đang chờ') + (t.waitSince ? ' từ ' + dm(t.waitSince) : '')) : T(t.due ? 'Còn hạn' : 'Chưa đặt hạn');
-      return [N(i + 1), T(t.t), T(CAT[catOf(t)].n), T(t.by), T(t.area), { d: t.created.slice(0, 10) }, { d: t.due, s: late ? 'dlate' : '' }, N(PRI[t.pri]), N(t.st === 'xong' ? 'Xong ' + dm(t.done) : ST[t.st]), how, T(noteLines(t))];
+      const late = t.due && t.due < P.cut, ref = P.cut > TODAY ? TODAY : add(P.cut, -1), n = late ? Math.max(1, diff(t.due, ref)) : 0, w = pair(WAIT[t.wait] || 'Đang chờ');
+      const how = late ? late1('Trễ ' + n + ' ngày', '逾期' + n + '天') : t.st === 'cho' ? T(tx(w.v + (t.waitSince ? ' từ ' + dm(t.waitSince) : ''), (t.waitSince ? dm(t.waitSince) + '起' : '') + w.z)) : T(tx(t.due ? 'Còn hạn' : 'Chưa đặt hạn'));
+      return [N(i + 1), T(t.t), T(catT(catOf(t))), T(t.by), T(t.area), { d: t.created.slice(0, 10) }, { d: t.due, s: late ? 'dlate' : '' }, N(tx(PRI[t.pri])), N(t.st === 'xong' ? tx('Xong ' + dm(t.done), dm(t.done) + '完成') : tx(ST[t.st])), how, T(noteLines(t))];
     }));
+  const sn = (v, z) => lang === 'vi' ? v : lang === 'zh' ? z : v + ' ' + z;   // tên trang: không được có dấu “/”
+  const hr = lang === 'bi' ? { 0: 32 } : undefined;
   const blob = workbook([
-    { name: 'Tóm tắt', cols: [30, 12, 12, 12], rows: sum, merge: ['A5:D5'], ht },
-    { name: 'Việc đã xong', cols: [6, 12, 46, 18, 18, 22, 12, 13, 12, 40], rows: xong, freeze: 1 },
-    { name: 'Việc còn tồn', cols: [6, 46, 18, 18, 22, 12, 12, 10, 11, 20, 40], rows: ton, freeze: 1 }
+    { name: sn('Tóm tắt', '摘要'), cols: [lang === 'bi' ? 34 : 30, 12, 12, 12], rows: sum, merge: ['A5:D5'], ht },
+    { name: sn('Việc đã xong', '已完成'), cols: [6, 12, 46, 18, 18, 22, 12, 13, 12, 40], rows: xong, freeze: 1, ht: hr },
+    { name: sn('Việc còn tồn', '未完成'), cols: [6, 46, 18, 18, 22, 12, 12, 10, 11, 20, 40], rows: ton, freeze: 1, ht: hr }
   ]);
   const name = 'So-viec_bao-cao-' + (wk ? 'tuan_' + P.s : 'thang_' + P.s.slice(0, 7)) + '.xlsx';
   return { blob, name, P };
 }
 async function exportXlsx() {
-  if (calc().R.wait.length) return toast('Đang tải dữ liệu lưu trữ, thử lại sau giây lát.');
+  if (calc().R.wait.length) return toast(tx('Đang tải dữ liệu lưu trữ, thử lại sau giây lát.'));
   let x;
-  try { x = reportXlsx(); } catch (e) { return toast('Chưa tạo được file Excel.'); }
-  const warn = x.P.R.fail.length ? ' Thiếu dữ liệu lưu trữ năm ' + x.P.R.fail.join(', ') + '.' : '';
+  try { x = reportXlsx(); } catch (e) { return toast(tx('Chưa tạo được file Excel.')); }
+  const warn = x.P.R.fail.length ? ' ' + tx('Thiếu dữ liệu lưu trữ năm ' + x.P.R.fail.join(', ') + '.', '缺少' + x.P.R.fail.join('、') + '年归档数据。') : '';
   const file = typeof File === 'function' ? new File([x.blob], x.name, { type: XLSX }) : null;
   // iPhone: mở bảng Chia sẻ (lưu vào Tệp, gửi Zalo, Mail…). Máy khác: tải file về.
   if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -845,7 +997,7 @@ async function exportXlsx() {
   const u = URL.createObjectURL(x.blob), a = document.createElement('a');
   a.href = u; a.download = x.name; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 60000);
-  toast('Đã tạo file ' + x.name + '.' + warn);
+  toast(tx('Đã tạo file ' + x.name + '.', '已生成文件 ' + x.name + '。') + warn);
 }
 
 /* ---------- điều hướng ---------- */
@@ -866,10 +1018,10 @@ function toggle(id, el) {
   const t = tasks.find(x => x.id === id); if (!t) return;
   const prev = { st: t.st, done: t.done };
   const undo = () => { const u = tasks.find(x => x.id === id); if (!u) return; Object.assign(u, prev); change({ op: 'save', task: u }); render(); };
-  if (t.st === 'xong') { t.st = 'moi'; t.done = ''; change({ op: 'save', task: t }); render(); toast('Đã mở lại việc.', undo); return; }
+  if (t.st === 'xong') { t.st = 'moi'; t.done = ''; change({ op: 'save', task: t }); render(); toast(tx('Đã mở lại việc.'), undo); return; }
   t.st = 'xong'; t.done = TODAY; change({ op: 'save', task: t });
   if (el) el.classList.add('ticking');
-  setTimeout(() => { render(); toast('Đã xong: ' + t.t, undo); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 280);
+  setTimeout(() => { render(); toast(tx('Đã xong:', '已完成：') + ' ' + t.t, undo); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 280);
 }
 
 // Phiên 4: bấm vòng tròn (hoặc nút Đã xong) thì hỏi lại trước, tránh chạm nhầm
@@ -878,9 +1030,9 @@ function askDone(id, el) {
   const t = tasks.find(x => x.id === id); if (!t) return;
   const x = t.st === 'xong';
   Object.assign(cf, { id, el, at: Date.now() });
-  $('#cf-h').textContent = x ? 'Chuyển việc này về chưa làm?' : 'Xác nhận đã xong việc này?';
+  $('#cf-h').innerHTML = th(x ? 'Chuyển việc này về chưa làm?' : 'Xác nhận đã xong việc này?', null, 'b');
   $('#cf-t').textContent = t.t;
-  $('#cf-ok').textContent = x ? 'Chuyển về chưa làm' : 'Đã xong';
+  $('#cf-ok').innerHTML = th(x ? 'Chuyển về chưa làm' : 'Đã xong');
   $('#toast').hidden = true; $('#cf').hidden = false; lockScroll(true);
 }
 function closeCf() { $('#cf').hidden = true; cf.id = ''; cf.el = null; lockScroll(false); }
@@ -949,8 +1101,8 @@ function photoKeys() {
 function drawPhotos() {
   const el = $('#ph'); if (!el) return;
   const K = photoKeys();
-  el.innerHTML = K.map((k, i) => `<button type="button" class="pt${k[0] === 'p' ? ' pd' : ''}" data-ph="${esc(k)}" aria-label="Xem ảnh ${i + 1}${k[0] === 'p' ? ', chưa gửi' : ''}"><img alt="">${k[0] === 'p' ? '<i>' + ic('up') + '</i>' : ''}</button>`).join('')
-    + (K.length < MAX_PHOTOS ? `<button type="button" class="pa" id="ph-add">${ic('cam')}<span>${K.length ? 'Thêm ảnh' : 'Chụp ảnh'}</span></button>` : '');
+  el.innerHTML = K.map((k, i) => `<button type="button" class="pt${k[0] === 'p' ? ' pd' : ''}" data-ph="${esc(k)}" aria-label="${tx('Xem ảnh ' + (i + 1) + (k[0] === 'p' ? ', chưa gửi' : ''), '查看照片' + (i + 1) + (k[0] === 'p' ? '，未发送' : ''))}"><img alt="">${k[0] === 'p' ? '<i>' + ic('up') + '</i>' : ''}</button>`).join('')
+    + (K.length < MAX_PHOTOS ? `<button type="button" class="pa" id="ph-add">${ic('cam')}<span>${th(K.length ? 'Thêm ảnh' : 'Chụp ảnh')}</span></button>` : '');
   el.querySelectorAll('[data-ph]').forEach(async b => {
     const src = await photoSrc(b.dataset.ph);
     const im = b.querySelector('img');
@@ -977,9 +1129,9 @@ async function addPhotos(files) {
     room--; added++;
   }
   drawPhotos(); if (!isNew) render();
-  if (full) toast('Mỗi việc giữ tối đa ' + MAX_PHOTOS + ' ảnh.');
-  else if (bad) toast('Không đọc được ' + bad + ' ảnh.');
-  else if (added && !isNew) toast(added > 1 ? 'Đã thêm ' + added + ' ảnh.' : 'Đã thêm ảnh.');
+  if (full) toast(tx('Mỗi việc giữ tối đa ' + MAX_PHOTOS + ' ảnh.', '每项工作最多保留' + MAX_PHOTOS + '张照片。'));
+  else if (bad) toast(tx('Không đọc được ' + bad + ' ảnh.', bad + '张照片无法读取。'));
+  else if (added && !isNew) toast(added > 1 ? tx('Đã thêm ' + added + ' ảnh.', '已添加' + added + '张照片。') : tx('Đã thêm ảnh.'));
 }
 function removePhoto(k) {
   const v = k.slice(2);
@@ -1000,15 +1152,15 @@ function closeViewer() { $('#pv').hidden = true; $('#pv-img').removeAttribute('s
 async function showPv() {
   const k = pv.keys[pv.i]; pv.arm = false;
   if (!k) return closeViewer();
-  $('#pv-n').textContent = (pv.i + 1) + '/' + pv.keys.length + (k[0] === 'p' ? ' · chưa gửi' : '');
-  $('#pv-del').textContent = 'Xoá ảnh';
+  $('#pv-n').textContent = (pv.i + 1) + '/' + pv.keys.length + (k[0] === 'p' ? ' · ' + tx('chưa gửi', '未发送') : '');
+  $('#pv-del').innerHTML = th('Xoá ảnh');
   $('#pv-prev').hidden = $('#pv-next').hidden = pv.keys.length < 2;
   const img = $('#pv-img'), m = $('#pv-msg');
-  img.removeAttribute('src'); m.hidden = false; m.textContent = 'Đang tải ảnh…';
+  img.removeAttribute('src'); m.hidden = false; m.textContent = tx('Đang tải ảnh…');
   const src = await photoSrc(k);
   if (pv.keys[pv.i] !== k || $('#pv').hidden) return;
   if (src) { img.src = src; m.hidden = true; }
-  else m.textContent = navigator.onLine === false ? 'Cần có mạng để tải ảnh này lần đầu.' : 'Không tải được ảnh. Có thể ảnh đã bị xoá trên Google Drive.';
+  else m.textContent = tx(navigator.onLine === false ? 'Cần có mạng để tải ảnh này lần đầu.' : 'Không tải được ảnh. Có thể ảnh đã bị xoá trên Google Drive.');
 }
 function stepPv(d) { if (pv.keys.length < 2) return; pv.i = (pv.i + d + pv.keys.length) % pv.keys.length; showPv(); }
 $('#pv').addEventListener('click', e => {
@@ -1017,11 +1169,11 @@ $('#pv').addEventListener('click', e => {
   if (b.id === 'pv-prev') return stepPv(-1);
   if (b.id === 'pv-next') return stepPv(1);
   if (b.id === 'pv-del') {
-    if (!pv.arm) { pv.arm = true; b.textContent = 'Bấm lần nữa để xoá'; return; }
+    if (!pv.arm) { pv.arm = true; b.textContent = tx('Bấm lần nữa để xoá'); return; }
     if (!ed) return closeViewer();
     removePhoto(pv.keys[pv.i]);
     pv.keys = photoKeys(); pv.i = Math.min(pv.i, pv.keys.length - 1);
-    drawPhotos(); render(); toast('Đã xoá ảnh.');
+    drawPhotos(); render(); toast(tx('Đã xoá ảnh.'));
     if (pv.keys.length) showPv(); else closeViewer();
   }
 });
@@ -1038,7 +1190,7 @@ function recent(f, n) {
 }
 // nút chọn nhanh: hay dùng gần đây, thêm người giao / khu vực hay gặp (FAV) chưa có trong đó
 const favs = f => { const r = recent(f); for (const v of FAV[f] || []) if (!r.some(x => canon(x) === canon(v))) r.push(v); return r; };
-const chip = (g, k, l) => `<button type="button" class="chip" data-g="${g}" data-k="${k}" aria-pressed="false">${l}</button>`;
+const chip = (g, k, l) => `<button type="button" class="chip" data-g="${g}" data-k="${k}" aria-pressed="false">${th(l)}</button>`;
 const notesHtml = () => ed.notes.map(n => `<li>${esc(n.x)}${n.at ? '<small>' + esc(at2(n.at)) + '</small>' : ''}</li>`).join('');
 const DEF = { due: () => add(TODAY, 3), pri: () => 'thuong', by: () => '', area: () => '' };
 function lockScroll(on) { document.body.classList.toggle('lock', on || !$('#ov').hidden || !$('#ov2').hidden || !$('#cf').hidden || !$('#gate').hidden || !$('#pv').hidden); }
@@ -1059,39 +1211,40 @@ function closeSheet() {
 function drawSheet() {
   const e = ed, nw = !!e._new;
   const rc = f => favs(f).map(v => `<button type="button" class="chip s" data-fill="${f}" data-v="${esc(v)}">${esc(v)}</button>`).join('');
-  $('#sh-h').textContent = nw ? 'Ghi việc mới' : 'Chi tiết việc';
+  $('#sh-h').innerHTML = th(nw ? 'Ghi việc mới' : 'Chi tiết việc');
+  const meta = pj([e.created ? pair('Ghi lúc ' + at2(e.created.replace('T', ' ')), '记录于 ' + at2(e.created.replace('T', ' '))) : pair('Ghi trực tiếp trong Google Sheet'), ...(e.done ? [pair('Xong ' + dm(e.done), dm(e.done) + '完成')] : [])], ' · ');
   $('#sh-b').innerHTML = `
- <textarea id="f-t" rows="${nw ? 3 : 2}" placeholder="Việc gì cần làm?" aria-label="Nội dung việc">${esc(e.t)}</textarea>
- ${nw ? `<p class="hint" id="f-err">Gõ hoặc bấm micro trên bàn phím để nói, ví dụ: “Thay đèn kho thành phẩm mai gấp, quản đốc giao”. App tự nhận ra hạn, mức gấp, người giao, khu vực và loại việc.</p>
+ <textarea id="f-t" rows="${nw ? 3 : 2}" placeholder="${esc(tx('Việc gì cần làm?'))}" aria-label="${esc(tx('Nội dung việc'))}">${esc(e.t)}</textarea>
+ ${nw ? `<p class="hint" id="f-err">${th('Gõ hoặc bấm micro trên bàn phím để nói, ví dụ: “Thay đèn kho thành phẩm mai gấp, quản đốc giao”. App tự nhận ra hạn, mức gấp, người giao, khu vực và loại việc.', '可打字或点键盘上的麦克风说话（请用越南语），例如：“Thay đèn kho thành phẩm mai gấp, quản đốc giao”。应用会自动识别期限、紧急程度、交办人、区域和类别。', 'b')}</p>
  <div class="sum" id="sum"></div>
  <div class="ph" id="ph"></div>
- <button type="button" class="btn wide big" id="sh-ok2">Lưu việc</button>
- <button type="button" class="lnk" id="more" aria-expanded="${!!e._open}">Sửa chi tiết ${ic('down')}</button>` : '<p class="hint warn" id="f-err" hidden></p>'}
+ <button type="button" class="btn wide big" id="sh-ok2">${th('Lưu việc')}</button>
+ <button type="button" class="lnk" id="more" aria-expanded="${!!e._open}">${th('Sửa chi tiết')} ${ic('down')}</button>` : '<p class="hint warn" id="f-err" hidden></p>'}
  <div id="det"${nw && !e._open ? ' hidden' : ''}>
   ${nw ? '' : `<div id="dn"></div>
-  <span class="lb">Trạng thái</span><div class="chips">${Object.entries(ST).map(([k, l]) => chip('st', k, l)).join('')}</div>
+  <span class="lb">${th('Trạng thái')}</span><div class="chips">${Object.entries(ST).map(([k, l]) => chip('st', k, l)).join('')}</div>
   <div class="chips mt8" id="w-row">${Object.entries(WAIT).map(([k, l]) => chip('wait', k, l)).join('')}</div>
-  <div id="dn-row"><label class="lb" for="f-done">Ngày xong</label><input type="date" id="f-done" max="${TODAY}" value="${esc(e.done)}"></div>`}
-  <label class="lb" for="f-due">Hạn</label>
+  <div id="dn-row"><label class="lb" for="f-done">${th('Ngày xong')}</label><input type="date" id="f-done" max="${TODAY}" value="${esc(e.done)}"></div>`}
+  <label class="lb" for="f-due">${th('Hạn')}</label>
   <div class="chips">${DUE.map(([k, l]) => chip('due', k, l)).join('')}</div>
   <input type="date" id="f-due" class="mt8" value="${esc(e.due)}">
-  <span class="lb">Mức ưu tiên</span>
+  <span class="lb">${th('Mức ưu tiên')}</span>
   <div class="chips">${Object.entries(PRI).map(([k, l]) => chip('pri', k, l)).join('')}</div>
-  <span class="lb">Loại việc</span>
-  <div class="chips">${Object.keys(CAT).map(k => `<button type="button" class="chip c" data-g="cat" data-k="${k}" aria-pressed="false">${tile(k, 'xs')}${CAT[k].n}</button>`).join('')}</div>
-  <label class="lb" for="f-by">Người giao</label>
-  <input id="f-by" type="text" value="${esc(e.by)}" placeholder="VD: Quản đốc xưởng, tự phát hiện" autocomplete="off">
+  <span class="lb">${th('Loại việc')}</span>
+  <div class="chips">${Object.keys(CAT).map(k => `<button type="button" class="chip c" data-g="cat" data-k="${k}" aria-pressed="false">${tile(k, 'xs')}${catH(k)}</button>`).join('')}</div>
+  <label class="lb" for="f-by">${th('Người giao')}</label>
+  <input id="f-by" type="text" value="${esc(e.by)}" placeholder="${esc(tx('VD: Quản đốc xưởng, tự phát hiện'))}" autocomplete="off">
   <div class="chips mt8">${rc('by')}</div>
-  <label class="lb" for="f-area">Khu vực / thiết bị</label>
-  <input id="f-area" type="text" value="${esc(e.area)}" placeholder="VD: Phòng máy nén, tủ điện DB-02" autocomplete="off">
+  <label class="lb" for="f-area">${th('Khu vực / thiết bị')}</label>
+  <input id="f-area" type="text" value="${esc(e.area)}" placeholder="${esc(tx('VD: Phòng máy nén, tủ điện DB-02'))}" autocomplete="off">
   <div class="chips mt8">${rc('area')}</div>
-  ${nw ? `<p class="hint">App hay nhận sai một chữ nào đó? Dạy app trong <b>Cài đặt → Từ khoá riêng</b>.</p>` : `<span class="lb">Ảnh hiện trường</span>
+  ${nw ? `<p class="hint">${thr('App hay nhận sai một chữ nào đó? Dạy app trong <b>Cài đặt → Từ khoá riêng</b>.', '应用经常认错某个词？可在<b>设置 → 自定义关键词</b>中教它。', 'b')}</p>` : `<span class="lb">${th('Ảnh hiện trường')}</span>
   <div class="ph" id="ph"></div>
-  <label class="lb" for="f-n">Ghi chú cập nhật</label>
-  <div class="nrow"><input id="f-n" type="text" placeholder="VD: đã gọi nhà thầu, hẹn thứ năm" autocomplete="off"><button type="button" class="btn" id="n-add">Thêm</button></div>
+  <label class="lb" for="f-n">${th('Ghi chú cập nhật')}</label>
+  <div class="nrow"><input id="f-n" type="text" placeholder="${esc(tx('VD: đã gọi nhà thầu, hẹn thứ năm'))}" autocomplete="off"><button type="button" class="btn" id="n-add">${th('Thêm')}</button></div>
   <ul class="notes" id="notes">${notesHtml()}</ul>
-  <p class="meta">${e.created ? 'Ghi lúc ' + esc(at2(e.created.replace('T', ' '))) : 'Ghi trực tiếp trong Google Sheet'}${e.done ? ' · Xong ' + esc(dm(e.done)) : ''}</p>
-  <button type="button" class="btn ghost danger wide" id="del">Xoá việc này</button>`}
+  <p class="meta">${th(meta)}</p>
+  <button type="button" class="btn ghost danger wide" id="del">${th('Xoá việc này')}</button>`}
  </div>`;
   syncSheet(); drawPhotos();
 }
@@ -1100,11 +1253,11 @@ const sc = (i, t, a) => `<button type="button" class="sc${a ? ' auto' : ''}" dat
 function renderSum() {
   const s = $('#sum'); if (!s) return;
   const a = ed._auto || {}, L = [sc('cal', dueText(ed.due), a.due)];
-  if (ed.pri !== 'thuong') L.push(sc('flag', PRI[ed.pri], a.pri));
+  if (ed.pri !== 'thuong') L.push(sc('flag', tx(PRI[ed.pri]), a.pri));
   if (ed.by) L.push(sc('user', ed.by, a.by));
   if (ed.area) L.push(sc('pin', ed.area, a.area));
   const k = catOf(ed);
-  if (k !== 'khac') L.push(`<button type="button" class="sc${ed.cat ? '' : ' auto'}" data-more="1">${tile(k, 'xs')}${esc(CAT[k].n)}</button>`);
+  if (k !== 'khac') L.push(`<button type="button" class="sc${ed.cat ? '' : ' auto'}" data-more="1">${tile(k, 'xs')}${esc(catT(k))}</button>`);
   s.innerHTML = L.join('');
 }
 function syncSheet() {
@@ -1115,7 +1268,7 @@ function syncSheet() {
   });
   const w = $('#w-row'); if (w) w.hidden = ed.st !== 'cho';
   const dr = $('#dn-row'); if (dr) { dr.hidden = ed.st !== 'xong'; const i = $('#f-done'); if (document.activeElement !== i) i.value = ed.done || ''; }
-  const dn = $('#dn'); if (dn) dn.innerHTML = ed.st === 'xong' ? `<div class="dbar">${ic('check')}<span>Đã xong ${esc(dayLabel(ed.done || TODAY))}</span><button type="button" class="btn sm" id="reopen">Chuyển về chưa làm</button></div>` : '';
+  const dn = $('#dn'); if (dn) { const d = dayP(ed.done || TODAY); dn.innerHTML = ed.st === 'xong' ? `<div class="dbar">${ic('check')}<span>${th('Đã xong ' + d.v, d.z + '已完成')}</span><button type="button" class="btn sm" id="reopen">${th('Chuyển về chưa làm')}</button></div>` : ''; }
   $('#f-due').value = ed.due || '';
   for (const f of ['by', 'area']) { const i = $('#f-' + f); if (i && document.activeElement !== i) i.value = ed[f]; }
   renderSum();
@@ -1135,7 +1288,7 @@ function setSt(k) {
 function man(f) { if (ed._man) ed._man[f] = true; if (ed._auto) ed._auto[f] = false; }
 function commit(msg) {
   const t = (ed.t || '').trim();
-  if (!t) { const f = $('#f-t'); f.classList.add('err'); f.focus(); const m = $('#f-err'); m.hidden = false; m.textContent = 'Ghi nội dung việc trước đã.'; m.className = 'hint warn'; return; }
+  if (!t) { const f = $('#f-t'); f.classList.add('err'); f.focus(); const m = $('#f-err'); m.hidden = false; m.textContent = tx('Ghi nội dung việc trước đã.'); m.className = 'hint warn'; return; }
   const isNew = !!ed._new, o = clean({ ...ed, t, by: ed.by.trim(), area: ed.area.trim() });
   o.cat = o.cat || detect(o.t, o.area);
   if (isNew) { o.id = uid(); o.created = stamp().replace(' ', 'T'); o.photos = []; tasks.push(o); }
@@ -1144,7 +1297,7 @@ function commit(msg) {
   if (isNew) { for (const p of ed._pp) queue({ op: 'photo', id: p, tid: o.id }); ed._pp = []; saveLocal(); }
   closeSheet();
   if (isNew && tab === 'viec' && flt !== 'all') flt = 'all';
-  render(); toast(isNew ? 'Đã ghi việc.' : msg || 'Đã lưu thay đổi.');
+  render(); toast(tx(isNew ? 'Đã ghi việc.' : msg || 'Đã lưu thay đổi.'));
 }
 
 const ov = $('#ov');
@@ -1179,10 +1332,10 @@ ov.addEventListener('click', e => {
     i.value = ''; $('#notes').innerHTML = notesHtml(); return;
   }
   if (b.id === 'del') {
-    if (!delArm) { delArm = true; b.textContent = 'Bấm lần nữa để xoá'; return; }
+    if (!delArm) { delArm = true; b.innerHTML = th('Bấm lần nữa để xoá'); return; }
     const i = tasks.findIndex(x => x.id === ed.id); if (i < 0) return closeSheet();
     const [gone] = tasks.splice(i, 1); change({ op: 'del', id: gone.id }); closeSheet(); render();
-    toast('Đã xoá việc.', () => { tasks.splice(Math.min(i, tasks.length), 0, gone); change({ op: 'save', task: gone }); render(); });
+    toast(tx('Đã xoá việc.'), () => { tasks.splice(Math.min(i, tasks.length), 0, gone); change({ op: 'save', task: gone }); render(); });
   }
 });
 ov.addEventListener('input', e => {
@@ -1201,44 +1354,47 @@ ov.addEventListener('keydown', e => {
 const ov2 = $('#ov2');
 function openSet() {
   const u = apiUrl(), own = !!store.get(LS.api);
+  $('#st-h').innerHTML = th('Cài đặt'); $('#st-x').innerHTML = th('Xong');
   $('#st-b').innerHTML = `
-  <section class="sg"><h3>Đồng bộ với Google Sheet</h3><p id="st-sync"></p>
-   <button type="button" class="btn ghost wide" id="st-now">Đồng bộ ngay</button></section>
+  <section class="sg" id="st-lang"><h3>Ngôn ngữ · 语言</h3><p>${th('Chọn cách hiện chữ trong app, báo cáo, chữ sao chép và file Excel.', null, 'b')}</p>
+   <div class="chips" role="group" aria-label="Ngôn ngữ / 语言">${Object.entries(LANGS).map(([k, l]) => `<button type="button" class="chip" data-lang="${k}" aria-pressed="${lang === k}">${esc(l)}</button>`).join('')}</div></section>
+  <section class="sg"><h3>${th('Đồng bộ với Google Sheet')}</h3><p id="st-sync"></p>
+   <button type="button" class="btn ghost wide" id="st-now">${th('Đồng bộ ngay')}</button></section>
   ${kwHtml()}
-  <section class="sg"><h3>Đổi PIN</h3>
+  <section class="sg"><h3>${th('Đổi PIN')}</h3>
    <div class="pinrow">
-    <input id="st-old" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="PIN đang dùng" autocomplete="off" aria-label="PIN đang dùng">
-    <input id="st-new" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="PIN mới (6 số)" autocomplete="off" aria-label="PIN mới">
+    <input id="st-old" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="${esc(tx('PIN đang dùng'))}" autocomplete="off" aria-label="${esc(tx('PIN đang dùng'))}">
+    <input id="st-new" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="${esc(tx('PIN mới (6 số)'))}" autocomplete="off" aria-label="${esc(tx('PIN mới'))}">
    </div>
    <p class="hint warn" id="st-perr" hidden></p>
-   <button type="button" class="btn ghost wide" id="st-pin">Đổi PIN</button></section>
+   <button type="button" class="btn ghost wide" id="st-pin">${th('Đổi PIN')}</button></section>
   ${archHtml()}
-  <section class="sg"><h3>Khoá app</h3><p>Lần mở sau phải nhập PIN. Việc chưa gửi vẫn được giữ.</p>
-   <button type="button" class="btn ghost wide" id="st-lock">Khoá ngay</button></section>
-  <section class="sg"><h3>Link Apps Script</h3><p class="url">${esc(u)}</p><p>${own ? 'Đã dán trên máy này.' : 'Lấy từ file config.js trên GitHub.'}</p>
-   <button type="button" class="btn ghost wide" id="st-url">Đổi link</button></section>
-  <p class="meta">Sổ việc ${VER} · Dữ liệu nằm trong Google Sheet “Sổ việc” của bạn.</p>`;
+  <section class="sg"><h3>${th('Khoá app')}</h3><p>${th('Lần mở sau phải nhập PIN. Việc chưa gửi vẫn được giữ.', null, 'b')}</p>
+   <button type="button" class="btn ghost wide" id="st-lock">${th('Khoá ngay')}</button></section>
+  <section class="sg"><h3>${th('Link Apps Script')}</h3><p class="url">${esc(u)}</p><p>${th(own ? 'Đã dán trên máy này.' : 'Lấy từ file config.js trên GitHub.')}</p>
+   <button type="button" class="btn ghost wide" id="st-url">${th('Đổi link')}</button></section>
+  <p class="meta">${th('Sổ việc ' + VER + ' · Dữ liệu nằm trong Google Sheet “Sổ việc” của bạn.', '工作记录 ' + VER + ' · 数据保存在你的Google表格“Sổ việc”中。', 'b')}</p>`;
   ov2.hidden = false; lockScroll(true); drawSync();
 }
 /* từ khoá riêng: danh sách + ô thêm mới */
 const kwDraft = { k: '', f: 'area', v: '', cat: 'khac' };
 function kwHtml() {
-  const L = kws.map((x, i) => `<li><span class="kwt"><b>${esc(x.k)}</b> → ${KWF[x.f]}: ${esc(x.f === 'cat' ? CAT[x.v].n : x.v)}</span><button type="button" class="kx" data-kwdel="${i}" aria-label="Xoá từ khoá ${esc(x.k)}">${ic('x')}</button></li>`).join('');
-  return `<section class="sg" id="st-kw"><h3>Từ khoá riêng</h3>
-   <p>Dạy app hiểu cách bạn hay ghi. Câu có từ khoá thì app tự điền loại việc, người giao hoặc khu vực theo ý bạn.</p>
-   ${L ? '<ul class="kwl">' + L + '</ul>' : '<p class="kwe">Chưa có từ khoá nào. Ví dụ: “lò hơi” → Khu vực: Khu lò hơi · “anh Long” → Người giao: Trưởng ca · “PCCC” → Loại việc: Khác.</p>'}
-   <label class="lb" for="kw-k">Khi câu có chữ</label>
-   <input id="kw-k" type="text" placeholder="VD: lò hơi" autocomplete="off" maxlength="60" value="${esc(kwDraft.k)}">
-   <span class="lb">thì điền</span>
-   <div class="chips" role="group" aria-label="Điền vào">${Object.entries(KWF).map(([k, l]) => `<button type="button" class="chip" data-kwf="${k}" aria-pressed="${kwDraft.f === k}">${l}</button>`).join('')}</div>
+  const L = kws.map((x, i) => `<li><span class="kwt"><b>${esc(x.k)}</b> → ${esc(tx(KWF[x.f]))}: ${esc(x.f === 'cat' ? catT(x.v) : x.v)}</span><button type="button" class="kx" data-kwdel="${i}" aria-label="${esc(tx('Xoá từ khoá ' + x.k, '删除关键词 ' + x.k))}">${ic('x')}</button></li>`).join('');
+  return `<section class="sg" id="st-kw"><h3>${th('Từ khoá riêng')}</h3>
+   <p>${th('Dạy app hiểu cách bạn hay ghi. Câu có từ khoá thì app tự điền loại việc, người giao hoặc khu vực theo ý bạn.', null, 'b')}</p>
+   ${L ? '<ul class="kwl">' + L + '</ul>' : `<p class="kwe">${th('Chưa có từ khoá nào. Ví dụ: “lò hơi” → Khu vực: Khu lò hơi · “anh Long” → Người giao: Trưởng ca · “PCCC” → Loại việc: Khác.', '还没有关键词。例如：“lò hơi” → 区域：Khu lò hơi · “anh Long” → 交办人：Trưởng ca · “PCCC” → 类别：其他。', 'b')}</p>`}
+   <label class="lb" for="kw-k">${th('Khi câu có chữ')}</label>
+   <input id="kw-k" type="text" placeholder="${esc(tx('VD: lò hơi'))}" autocomplete="off" maxlength="60" value="${esc(kwDraft.k)}">
+   <span class="lb">${th('thì điền')}</span>
+   <div class="chips" role="group" aria-label="${esc(tx('Điền vào'))}">${Object.entries(KWF).map(([k, l]) => `<button type="button" class="chip" data-kwf="${k}" aria-pressed="${kwDraft.f === k}">${th(l)}</button>`).join('')}</div>
    <div id="kw-vb">${kwVal()}</div>
    <p class="hint warn" id="kw-err" hidden></p>
-   <button type="button" class="btn ghost wide" id="kw-add">Thêm từ khoá</button>
-   <p class="hint">Có thể sửa nhiều từ khoá cùng lúc trong Google Sheet, trang <b>TuKhoa</b>.</p></section>`;
+   <button type="button" class="btn ghost wide" id="kw-add">${th('Thêm từ khoá')}</button>
+   <p class="hint">${thr('Có thể sửa nhiều từ khoá cùng lúc trong Google Sheet, trang <b>TuKhoa</b>.', '也可在Google表格的<b>TuKhoa</b>页中一次修改多个关键词。', 'b')}</p></section>`;
 }
 function kwVal() {
-  if (kwDraft.f === 'cat') return `<div class="chips mt8" role="group" aria-label="Loại việc">${Object.keys(CAT).map(k => `<button type="button" class="chip c" data-kwc="${k}" aria-pressed="${kwDraft.cat === k}">${tile(k, 'xs')}${CAT[k].n}</button>`).join('')}</div>`;
-  const ph = kwDraft.f === 'by' ? 'Người giao là, VD: Phó giám đốc' : 'Khu vực là, VD: Khu lò hơi';
+  if (kwDraft.f === 'cat') return `<div class="chips mt8" role="group" aria-label="${esc(tx('Loại việc'))}">${Object.keys(CAT).map(k => `<button type="button" class="chip c" data-kwc="${k}" aria-pressed="${kwDraft.cat === k}">${tile(k, 'xs')}${catH(k)}</button>`).join('')}</div>`;
+  const ph = esc(tx(kwDraft.f === 'by' ? 'Người giao là, VD: Phó giám đốc' : 'Khu vực là, VD: Khu lò hơi'));
   const rc = favs(kwDraft.f).map(v => `<button type="button" class="chip s" data-kwv="${esc(v)}">${esc(v)}</button>`).join('');
   return `<input id="kw-v" class="mt8" type="text" placeholder="${ph}" aria-label="${ph}" autocomplete="off" maxlength="200" value="${esc(kwDraft.v)}">${rc ? '<div class="chips mt8">' + rc + '</div>' : ''}`;
 }
@@ -1251,47 +1407,48 @@ function kwClick(b) {
   if (b.dataset.kwdel !== undefined) {
     const i = +b.dataset.kwdel, old = kws.slice(), gone = kws[i]; if (!gone) return;
     setKw(kws.filter((x, j) => j !== i), true); kwRedraw();
-    toast('Đã xoá từ khoá “' + gone.k + '”.', () => { setKw(old, true); kwRedraw(); });
+    toast(tx('Đã xoá từ khoá “' + gone.k + '”.', '已删除关键词“' + gone.k + '”。'), () => { setKw(old, true); kwRedraw(); });
     return;
   }
   if (b.id === 'kw-add') {
     keep();
     const k = kwDraft.k.trim(), v = kwDraft.f === 'cat' ? kwDraft.cat : kwDraft.v.trim(), er = $('#kw-err');
     const bad = m => { er.hidden = false; er.textContent = m; };
-    if (keyOf(k).n < 2) { bad('Ghi từ khoá trước đã (ít nhất 2 chữ cái).'); return $('#kw-k').focus(); }
-    if (!v) { bad(kwDraft.f === 'by' ? 'Ghi người giao muốn điền.' : 'Ghi khu vực muốn điền.'); return $('#kw-v').focus(); }
+    if (keyOf(k).n < 2) { bad(tx('Ghi từ khoá trước đã (ít nhất 2 chữ cái).')); return $('#kw-k').focus(); }
+    if (!v) { bad(tx(kwDraft.f === 'by' ? 'Ghi người giao muốn điền.' : 'Ghi khu vực muốn điền.')); return $('#kw-v').focus(); }
     const same = x => x.f === kwDraft.f && canon(x.k) === canon(k);
     const had = kws.some(same);
     setKw([...kws.filter(x => !same(x)), { k, f: kwDraft.f, v }], true);
     kwDraft.k = ''; kwDraft.v = ''; kwRedraw();
-    toast(had ? 'Đã sửa từ khoá “' + k + '”.' : 'Đã thêm từ khoá “' + k + '”.');
+    toast(had ? tx('Đã sửa từ khoá “' + k + '”.', '已修改关键词“' + k + '”。') : tx('Đã thêm từ khoá “' + k + '”.', '已添加关键词“' + k + '”。'));
   }
 }
 function archHtml() {
   const A = archInfo(), Y = +TODAY.slice(0, 4);
-  const have = archYears.length ? '<p>Đã có trong Sheet: ' + archYears.map(y => '<b>LuuTru_' + y + '</b>').join(', ') + '.</p>' : '';
-  const btn = A.n ? `<button type="button" class="btn ghost wide" id="st-arch-go" data-arch="${A.year}">Chuyển ${A.n} việc đã xong đến hết năm ${A.year}</button>`
-    : `<p>${A.year === Y ? 'Không còn việc đã xong nào cần lưu trữ.' : 'Chưa có việc nào cần lưu trữ. Từ tháng 12 sẽ có nút lưu trữ năm ' + Y + '.'}</p>`;
-  return `<section class="sg" id="st-arch"><h3>Lưu trữ cuối năm</h3>
-   <p>Chuyển việc đã xong sang trang <b>LuuTru_&lt;năm&gt;</b> trong Google Sheet để app luôn nhẹ. Việc chưa xong giữ nguyên. Báo cáo năm cũ vẫn xem được.</p>
+  const yl = archYears.map(y => '<b>LuuTru_' + y + '</b>').join(', ');
+  const have = archYears.length ? '<p>' + thr('Đã có trong Sheet: ' + yl + '.', '表格中已有：' + yl + '。') + '</p>' : '';
+  const btn = A.n ? `<button type="button" class="btn ghost wide" id="st-arch-go" data-arch="${A.year}">${th('Chuyển ' + A.n + ' việc đã xong đến hết năm ' + A.year, '转移' + A.year + '年底前已完成的' + A.n + '项工作')}</button>`
+    : `<p>${A.year === Y ? th('Không còn việc đã xong nào cần lưu trữ.') : th('Chưa có việc nào cần lưu trữ. Từ tháng 12 sẽ có nút lưu trữ năm ' + Y + '.', '暂时没有需要归档的工作。12月起会出现' + Y + '年归档按钮。', 'b')}</p>`;
+  return `<section class="sg" id="st-arch"><h3>${th('Lưu trữ cuối năm')}</h3>
+   <p>${thr('Chuyển việc đã xong sang trang <b>LuuTru_&lt;năm&gt;</b> trong Google Sheet để app luôn nhẹ. Việc chưa xong giữ nguyên. Báo cáo năm cũ vẫn xem được.', '把已完成的工作转到Google表格的<b>LuuTru_&lt;年&gt;</b>页，让应用保持轻快。未完成的工作保持不变，旧年报告仍可查看。', 'b')}</p>
    ${have}${btn}<p class="hint warn" id="st-aerr" hidden></p></section>`;
 }
 async function doArchive(b) {
   const y = +b.dataset.arch, er = $('#st-aerr');
-  if (!b.dataset.arm) { b.dataset.arm = '1'; b.textContent = 'Bấm lần nữa để chuyển sang LuuTru'; return; }
-  b.disabled = true; b.textContent = 'Đang chuyển…'; er.hidden = true;
-  const fail = m => { b.disabled = false; delete b.dataset.arm; b.textContent = 'Thử lại'; er.hidden = false; er.textContent = m; };
+  if (!b.dataset.arm) { b.dataset.arm = '1'; b.innerHTML = th('Bấm lần nữa để chuyển sang LuuTru'); return; }
+  b.disabled = true; b.innerHTML = th('Đang chuyển…'); er.hidden = true;
+  const fail = m => { b.disabled = false; delete b.dataset.arm; b.innerHTML = th('Thử lại'); er.hidden = false; er.textContent = m; };
   await sync(false);
   if (!token) return;
-  if (outbox.length) return fail('Còn thay đổi chưa gửi lên Google Sheet. Cần có mạng để lưu trữ.');
+  if (outbox.length) return fail(tx('Còn thay đổi chưa gửi lên Google Sheet. Cần có mạng để lưu trữ.'));
   try {
     const r = await call('archive', { year: y });
-    if (r.auth) return needPin('Hãy nhập lại PIN.');
-    if (!r.ok) return fail(r.error || 'Apps Script báo lỗi.');
+    if (r.auth) return needPin(tx('Hãy nhập lại PIN.'));
+    if (!r.ok) return fail(r.error ? srv(r.error) : tx('Apps Script báo lỗi.'));
     if (Array.isArray(r.archives)) setArch(r.archives);
     for (const k in r.years || {}) { delete ARCH[k]; db.del('a:' + k); }
     await sync(true);
-    toast(r.moved ? 'Đã chuyển ' + r.moved + ' việc sang trang lưu trữ.' : 'Không có việc nào cần chuyển.');
+    toast(r.moved ? tx('Đã chuyển ' + r.moved + ' việc sang trang lưu trữ.', '已将' + r.moved + '项工作转到归档页。') : tx('Không có việc nào cần chuyển.'));
     if (!ov2.hidden) { const s = $('#st-arch'); s.outerHTML = archHtml(); }
   } catch (e) { fail(e.message); }
 }
@@ -1300,7 +1457,8 @@ ov2.addEventListener('click', async e => {
   if (e.target === ov2) return closeSet();
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'st-x') return closeSet();
-  if (b.id === 'st-now') { await sync(true); toast(sstate === 'ok' ? 'Đã đồng bộ xong.' : 'Chưa đồng bộ được.'); return; }
+  if (b.id === 'st-now') { await sync(true); toast(tx(sstate === 'ok' ? 'Đã đồng bộ xong.' : 'Chưa đồng bộ được.')); return; }
+  if (b.dataset.lang) { setLang(b.dataset.lang); render(); openSet(); $('#st-lang').scrollIntoView({ block: 'start' }); return; }
   if (b.id === 'st-lock') {
     const t = token; setToken(''); closeSet(); gate('enter');
     if (t) call('logout', { token: t }).catch(() => {});
@@ -1312,15 +1470,15 @@ ov2.addEventListener('click', async e => {
   if (b.id === 'st-pin') {
     const o = $('#st-old').value.trim(), n = $('#st-new').value.trim(), er = $('#st-perr');
     const bad = m => { er.hidden = false; er.textContent = m; };
-    if (!/^\d{6}$/.test(o)) return bad('PIN đang dùng phải gồm 6 chữ số.');
-    if (!/^\d{6}$/.test(n)) return bad('PIN mới phải gồm 6 chữ số.');
-    if (o === n) return bad('PIN mới đang giống PIN cũ.');
+    if (!/^\d{6}$/.test(o)) return bad(tx('PIN đang dùng phải gồm 6 chữ số.'));
+    if (!/^\d{6}$/.test(n)) return bad(tx('PIN mới phải gồm 6 chữ số.'));
+    if (o === n) return bad(tx('PIN mới đang giống PIN cũ.'));
     b.disabled = true; er.hidden = true;
     try {
       const r = await call('changePin', { old: o, pin: n });
-      if (r.auth) { closeSet(); return needPin('Hãy nhập lại PIN.'); }
-      if (!r.ok) return bad(r.error || 'Chưa đổi được PIN.');
-      $('#st-old').value = ''; $('#st-new').value = ''; toast('Đã đổi PIN.');
+      if (r.auth) { closeSet(); return needPin(tx('Hãy nhập lại PIN.')); }
+      if (!r.ok) return bad(r.error ? srv(r.error) : tx('Chưa đổi được PIN.'));
+      $('#st-old').value = ''; $('#st-new').value = ''; toast(tx('Đã đổi PIN.'));
     } catch (err) { bad(err.message); } finally { b.disabled = false; }
   }
 });
@@ -1337,29 +1495,30 @@ function gate(mode, msg, shake) {
   gs.mode = mode; gs.pin = ''; gs.busy = false;
   if (mode === 'create') gs.first = '';
   const logo = `<div class="glogo">${ic('book')}</div>`;
-  const keys = `<div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" data-k="${n}">${n}</button>`).join('')}<span></span><button type="button" data-k="0">0</button><button type="button" class="nb" data-k="x" aria-label="Xoá số vừa nhập">${ic('back')}</button></div>`;
-  const pinBox = (h, p, foot) => `${logo}<h2>${h}</h2><p class="gp">${p}</p><div class="dots${shake ? ' shake' : ''}" id="dots" aria-hidden="true">${'<i></i>'.repeat(6)}</div><p class="gerr" id="gerr" role="status">${esc(msg || '')}</p>${keys}${foot || ''}`;
+  const keys = `<div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button type="button" data-k="${n}">${n}</button>`).join('')}<span></span><button type="button" data-k="0">0</button><button type="button" class="nb" data-k="x" aria-label="${esc(tx('Xoá số vừa nhập'))}">${ic('back')}</button></div>`;
+  const lsw = `<div class="glang" role="group" aria-label="Ngôn ngữ / 语言">${Object.entries(LANGS).map(([k, l]) => `<button type="button" data-glang="${k}" aria-pressed="${lang === k}">${esc(l)}</button>`).join('')}</div>`;
+  const pinBox = (h, p, foot) => `${logo}<h2>${th(h, null, 'b')}</h2><p class="gp">${th(p, null, 'b')}</p><div class="dots${shake ? ' shake' : ''}" id="dots" aria-hidden="true">${'<i></i>'.repeat(6)}</div><p class="gerr" id="gerr" role="status">${esc(msg || '')}</p>${keys}${foot || ''}${lsw}`;
   let h = '';
   if (mode === 'url') {
     const back = !!apiUrl();
-    h = `${logo}<h2>Nối với Google Sheet</h2><p class="gp">Dán link Ứng dụng web của Apps Script (link có đuôi <b>/exec</b>).</p>
-     <input id="g-in" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(apiUrl())}" aria-label="Link Apps Script">
+    h = `${logo}<h2>${th('Nối với Google Sheet', null, 'b')}</h2><p class="gp">${thr('Dán link Ứng dụng web của Apps Script (link có đuôi <b>/exec</b>).', '粘贴Apps Script网页应用链接（以<b>/exec</b>结尾）。', 'b')}</p>
+     <input id="g-in" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(apiUrl())}" aria-label="${esc(tx('Link Apps Script'))}">
      <p class="gerr" id="gerr" role="status">${esc(msg || '')}</p>
-     <button type="button" class="btn wide big" id="g-go">Tiếp tục</button>
-     ${back ? '<button type="button" class="btn ghost wide" id="g-cancel">Quay lại</button>' : ''}
-     <p class="hint">Lấy link trong Apps Script: Triển khai → Quản lý bài triển khai (Manage deployments) → Ứng dụng web.</p>`;
+     <button type="button" class="btn wide big" id="g-go">${th('Tiếp tục')}</button>
+     ${back ? `<button type="button" class="btn ghost wide" id="g-cancel">${th('Quay lại')}</button>` : ''}
+     <p class="hint">${th('Lấy link trong Apps Script: Triển khai → Quản lý bài triển khai (Manage deployments) → Ứng dụng web.', '在Apps Script中获取链接：部署 → 管理部署（Manage deployments）→ 网页应用。', 'b')}</p>${lsw}`;
   } else if (mode === 'load') {
-    h = `${logo}<h2>Sổ việc</h2><p class="gp">Đang kết nối Google Sheet…</p>`;
+    h = `${logo}<h2>${th('Sổ việc')}</h2><p class="gp">${th('Đang kết nối Google Sheet…', null, 'b')}</p>`;
   } else if (mode === 'fail') {
-    h = `${logo}<h2>Chưa kết nối được</h2><div class="gfail"><p class="gp">${esc(msg || '')}</p></div>
-     <button type="button" class="btn wide big" id="g-retry">Thử lại</button>
-     <button type="button" class="btn ghost wide" id="g-url">Đổi link Apps Script</button>`;
+    h = `${logo}<h2>${th('Chưa kết nối được', null, 'b')}</h2><div class="gfail"><p class="gp">${esc(msg || '')}</p></div>
+     <button type="button" class="btn wide big" id="g-retry">${th('Thử lại')}</button>
+     <button type="button" class="btn ghost wide" id="g-url">${th('Đổi link Apps Script')}</button>`;
   } else if (mode === 'create') {
     h = pinBox('Tạo PIN 6 số', 'PIN dùng để mở Sổ việc. Chỉ bạn biết.');
   } else if (mode === 'confirm') {
     h = pinBox('Nhập lại PIN', 'Nhập lại 6 số vừa tạo cho chắc.');
   } else if (mode === 'enter') {
-    h = pinBox('Nhập PIN', 'Mở Sổ việc', '<p class="hint">Quên PIN: mở Apps Script, chọn hàm <b>resetPin</b> rồi bấm Chạy. Việc đã ghi vẫn giữ nguyên.</p>');
+    h = pinBox('Nhập PIN', 'Mở Sổ việc', `<p class="hint">${thr('Quên PIN: mở Apps Script, chọn hàm <b>resetPin</b> rồi bấm Chạy. Việc đã ghi vẫn giữ nguyên.', '忘记PIN：打开Apps Script，选择函数<b>resetPin</b>后点运行。已记录的工作不会丢失。', 'b')}</p>`);
   }
   $('#gbox').innerHTML = h;
   $('#toast').hidden = true;
@@ -1378,14 +1537,14 @@ function key(k) {
 async function submitPin() {
   const p = gs.pin, mode = gs.mode;
   if (mode === 'create') { gs.first = p; return gate('confirm'); }
-  if (mode === 'confirm' && p !== gs.first) return gate('create', 'Hai lần nhập không khớp. Tạo lại nhé.', true);
-  gmsg('Đang kiểm tra…', false);
+  if (mode === 'confirm' && p !== gs.first) return gate('create', tx('Hai lần nhập không khớp. Tạo lại nhé.'), true);
+  gmsg(tx('Đang kiểm tra…'), false);
   document.querySelectorAll('.keys button').forEach(b => { b.disabled = true; });
   try {
     const r = await call(mode === 'confirm' ? 'setPin' : 'login', { pin: p });
     if (r.ok && r.token) { setToken(r.token); return enterApp(); }
-    if (mode === 'confirm' && /đã được tạo/i.test(r.error || '')) return gate('enter', r.error);
-    pinFail(r.error || 'Không mở được.');
+    if (mode === 'confirm' && /đã được tạo/i.test(r.error || '')) return gate('enter', srv(r.error));
+    pinFail(r.error ? srv(r.error) : tx('Không mở được.'));
   } catch (e) { pinFail(e.message); }
 }
 function pinFail(m) {
@@ -1396,7 +1555,7 @@ function pinFail(m) {
 }
 function saveUrl() {
   const u = ($('#g-in').value || '').trim();
-  if (!okUrl(u)) return gmsg(/\/dev$/.test(u) ? 'Đây là link thử (/dev). Hãy dùng link có đuôi /exec.' : 'Link chưa đúng. Link phải bắt đầu bằng https://script.google.com/ và kết thúc bằng /exec.');
+  if (!okUrl(u)) return gmsg(tx(/\/dev$/.test(u) ? 'Đây là link thử (/dev). Hãy dùng link có đuôi /exec.' : 'Link chưa đúng. Link phải bắt đầu bằng https://script.google.com/ và kết thúc bằng /exec.'));
   if (u !== apiUrl()) setToken('');
   if (u === CFG.apiUrl) store.del(LS.api); else store.set(LS.api, u);
   boot();
@@ -1410,8 +1569,8 @@ async function needPin(msg) {
   setToken(''); closeSheet(); closeSet(); gate('load');
   try {
     const r = await call('status');
-    if (!r.ok) throw new Error(r.error || 'Apps Script báo lỗi.');
-    gate(r.hasPin ? 'enter' : 'create', r.hasPin ? msg : 'Chưa có PIN trên Apps Script. Hãy tạo PIN mới.');
+    if (!r.ok) throw new Error(r.error ? srv(r.error) : tx('Apps Script báo lỗi.'));
+    gate(r.hasPin ? 'enter' : 'create', r.hasPin ? msg : tx('Chưa có PIN trên Apps Script. Hãy tạo PIN mới.'));
   } catch (e) { gate('fail', e.message); }
 }
 async function boot() {
@@ -1420,13 +1579,14 @@ async function boot() {
   gate('load');
   try {
     const r = await call('status');
-    if (!r.ok) throw new Error(r.error || 'Apps Script báo lỗi.');
+    if (!r.ok) throw new Error(r.error ? srv(r.error) : tx('Apps Script báo lỗi.'));
     gate(r.hasPin ? 'enter' : 'create');
   } catch (e) { gate('fail', e.message); }
 }
 $('#gate').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.k !== undefined) return key(b.dataset.k);
+  if (b.dataset.glang) { const m = gs.mode, v = $('#g-in') ? $('#g-in').value : null; setLang(b.dataset.glang); gate(m); if (v !== null && $('#g-in')) $('#g-in').value = v; return; }
   if (b.id === 'g-go') return saveUrl();
   if (b.id === 'g-retry' || b.id === 'g-cancel') return boot();
   if (b.id === 'g-url') return gate('url');
@@ -1451,8 +1611,8 @@ document.addEventListener('click', async e => {
   if (b.id === 'xlsx') return exportXlsx();
   if (b.id === 'copy') {
     const txt = reportText();
-    try { await navigator.clipboard.writeText(txt); toast('Đã sao chép báo cáo.'); }
-    catch (err) { const a = $('#copytxt'); a.hidden = false; a.value = txt; a.focus(); a.select(); toast('Chạm giữ trong ô chữ bên dưới để sao chép.'); }
+    try { await navigator.clipboard.writeText(txt); toast(tx('Đã sao chép báo cáo.')); }
+    catch (err) { const a = $('#copytxt'); a.hidden = false; a.value = txt; a.focus(); a.select(); toast(tx('Chạm giữ trong ô chữ bên dưới để sao chép.')); }
     return;
   }
   const r = b.closest('[data-id]'); if (!r) return;
@@ -1489,7 +1649,8 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 // cho bài chạy thử (tests/) gọi thẳng phần hiểu câu gõ
-window.SoViecTest = { parse, detect, today: d => { if (d) TODAY = d; return TODAY; } };
+window.SoViecTest = { parse, detect, today: d => { if (d) TODAY = d; return TODAY; }, miss: () => [...MISS], lang: () => lang };
 
+setLang(lang);
 boot();
 })();
