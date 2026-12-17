@@ -18,7 +18,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="app.css?v=1.0">
+<link rel="stylesheet" href="app.css?v=2.0">
 </head>
 <body class="lock">
 
@@ -100,9 +100,24 @@
  </div>
 </div>
 
+<div class="pv" id="pv" role="dialog" aria-modal="true" aria-label="Xem ảnh" hidden>
+ <div class="pv-top">
+  <button type="button" class="btn link" id="pv-x">Đóng</button>
+  <span id="pv-n"></span>
+  <button type="button" class="btn link danger" id="pv-del">Xoá ảnh</button>
+ </div>
+ <div class="pv-in">
+  <img id="pv-img" alt="Ảnh hiện trường">
+  <p id="pv-msg"></p>
+  <button type="button" class="pv-nav" id="pv-prev" aria-label="Ảnh trước"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+  <button type="button" class="pv-nav r" id="pv-next" aria-label="Ảnh sau"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+ </div>
+</div>
+<input type="file" id="f-photo" accept="image/*" multiple hidden>
+
 <div id="toast" role="status" hidden></div>
 
-<script src="config.js?v=1.0"></script>
-<script src="app.js?v=1.0"></script>
+<script src="config.js?v=2.0"></script>
+<script src="app.js?v=2.0"></script>
 </body>
 </html>

@@ -29,8 +29,10 @@
 | Ngày xong | yyyy-mm-dd |
 | Ghi chú cập nhật | mỗi dòng một ghi chú: `yyyy-mm-dd hh:mm \| nội dung` |
 | Sửa lần cuối | app tự ghi |
+| Ảnh | (Phiên 2) mỗi dòng một link `https://drive.google.com/file/d/<mã>/view`. Cột này nằm **sau cột cuối cùng** lúc chạy `setup`, được tìm theo tiêu đề “Ảnh” |
 
 Có thể sửa trực tiếp trong Sheet. Lần mở app sau sẽ thấy thay đổi.
+Trang `LuuTru_<năm>`: cùng tiêu đề và thứ tự cột như `Viec`, chứa việc đã xong của năm đó.
 
 ## Các phiên
 
@@ -41,10 +43,10 @@ Có thể sửa trực tiếp trong Sheet. Lần mở app sau sẽ thấy thay �
 - Thêm vào màn hình chính iPhone (biểu tượng riêng).
 - Chưa có: ảnh đính kèm.
 
-### Phiên 2: Ảnh và mở không cần mạng
-- Chụp ảnh hiện trường, lưu vào thư mục Google Drive, Sheet giữ link ảnh.
-- Mở app khi không có mạng (service worker).
-- Cuối năm chuyển việc đã xong sang trang lưu trữ để app luôn nhẹ.
+### Phiên 2: Ảnh và mở không cần mạng (đã xong 17/12/2026, bản 2.0)
+- Chụp ảnh hiện trường (cả lúc ghi việc mới), thu nhỏ trên máy, lưu vào thư mục Drive “Sổ việc – Ảnh”, cột “Ảnh” giữ link. Xem to, vuốt, xoá ảnh. Tối đa 12 ảnh mỗi việc.
+- Mở app khi không có mạng (`sw.js`). Ảnh chụp lúc mất mạng giữ trong IndexedDB, có mạng tự gửi.
+- Lưu trữ cuối năm: nút trong Cài đặt (từ tháng 12) và gợi ý ở màn hình đầu (khi còn việc xong của năm trước). Báo cáo kỳ cũ đọc lại từ `LuuTru_<năm>`.
 
 ### Phiên 3: Dùng thử 1–2 tuần rồi chỉnh
 - Sửa theo góp ý khi dùng thật: từ khoá nhận loại việc, người giao hay gặp, cách báo cáo.
@@ -56,11 +58,16 @@ Có thể sửa trực tiếp trong Sheet. Lần mở app sau sẽ thấy thay �
 
 **Gọi Apps Script:** `fetch` POST tới link `/exec`, `Content-Type: text/plain`, thân là JSON `{action, token, ...}`.
 - Không cần token: `status` (trả `hasPin`), `setPin`, `login` (trả `token`).
-- Cần token: `list`, `save` (`task`), `delete` (`id`), `changePin` (`old`, `pin`), `logout`.
+- Cần token: `list` (trả thêm `archives`: các năm đã có trang lưu trữ), `save` (`task`), `delete` (`id`), `changePin` (`old`, `pin`), `logout`.
+- Phiên 2: `addPhoto` (`id` việc, `pid` mã ảnh do app tạo, `data` data URL JPEG; gửi lại cùng `pid` trong 6 giờ không tạo trùng), `delPhoto` (`id`, `file`), `photo` (`files`: tối đa 6 mã file → `data` {mã: data URL}; chỉ đọc file trong thư mục ảnh), `archive` (`year`: chuyển việc xong có năm xong ≤ `year`), `listArchive` (`year`).
+- `save` không sửa cột Ảnh của dòng đã có (chỉ `addPhoto`/`delPhoto` sửa). Dòng mới (ví dụ hoàn tác xoá) thì ghi lại `task.photos`.
 - Trả về `{ok, error}`. `auth:true` là token hết hạn → app hiện màn hình PIN. `bad:true` là dữ liệu sai → app bỏ thay đổi đó. Lỗi khác là lỗi tạm thời → app giữ lại, gửi sau.
 
 **Bên app (`app.js`):**
-- localStorage: `soviec.api` (link dán trên máy), `soviec.token`, `soviec.cache` (danh sách việc), `soviec.outbox` (thay đổi chưa gửi), `soviec.lastSync`.
+- localStorage: `soviec.api` (link dán trên máy), `soviec.token`, `soviec.cache` (danh sách việc), `soviec.outbox` (thay đổi chưa gửi), `soviec.lastSync`, `soviec.arch` (các năm đã lưu trữ), `soviec.photoCache` (thứ tự ảnh đã tải, giữ 200 ảnh).
+- IndexedDB `soviec`, kho `kv`: `p:<mã>` ảnh chưa gửi, `c:<mã file Drive>` ảnh đã tải, `a:<năm>` việc lưu trữ năm đó.
+- Hàng đợi có thêm `{op:'photo', id:<mã ảnh>, tid:<mã việc>}` và `{op:'unphoto', id:'u'+file, tid, file}`. Khi gửi: việc (save/del) đi trước, ảnh đi sau.
+- `task.photos`: mã file Drive. Ảnh chưa gửi không nằm trong `photos` mà lấy từ hàng đợi (`pend(id)`).
 - Mỗi thay đổi: sửa `tasks` → `change({op:'save',task})` hoặc `{op:'del',id}` → lưu máy → gửi. Hàng đợi chỉ giữ thay đổi mới nhất của mỗi việc.
 - Đồng bộ: gửi hết hàng đợi rồi `list`; dữ liệu Sheet được lấy làm gốc, sau đó áp lại các thay đổi còn trong hàng đợi.
 - `config.js` đang để trống `apiUrl`; link /exec được dán trên iPhone (nằm trong `soviec.api`).
@@ -68,14 +75,15 @@ Có thể sửa trực tiếp trong Sheet. Lần mở app sau sẽ thấy thay �
 **Sheet:** cột theo `COLS` trong `Code.gs`. Sheet đã có dữ liệu thật: **chỉ thêm cột mới vào cuối**, không đổi thứ tự cột cũ. `setup()` chỉ ghi tiêu đề khi dòng 1 trống, nên cột mới cần thêm tiêu đề riêng.
 
 **Khi sửa:**
-- `app.js`/`app.css`: tăng số `?v=` trong `index.html` (GitHub Pages giữ bản cũ khoảng 10 phút).
+- `app.js`/`app.css`/`config.js`: tăng số `?v=` trong `index.html`, **đồng thời** `VER` trong `app.js` và `sw.js` (bài chạy thử kiểm tra ba chỗ khớp nhau). GitHub Pages giữ bản cũ khoảng 10 phút.
+- `sw.js`: trang chính lấy trên mạng trước (chờ 4 giây), không được thì dùng bản lưu; file khác dùng bản lưu rồi tải bản mới cho lần sau. Không đụng lời gọi Apps Script (POST).
 - `Code.gs`: người dùng dán lại code, rồi **Quản lý bài triển khai → bút chì → Phiên bản mới**, để link /exec giữ nguyên. Nếu cần quyền mới (ví dụ Google Drive cho ảnh), người dùng phải chạy một hàm trong trình sửa một lần để cấp quyền.
 
 **Chạy thử (không cần Google):**
 - `node tests/gas-unit.js`: kiểm tra `Code.gs` trên Sheet giả lập.
-- `node tests/e2e.js`: chạy cả app trên khung iPhone 13 (Playwright), nối với `Code.gs` giả lập; ảnh chụp ở `tests/shots/`.
+- `node tests/e2e.js`: chạy cả app trên khung iPhone 13 (Playwright), nối với `Code.gs` giả lập (có Drive giả lập); ảnh chụp ở `tests/shots/`. Có bước tắt hẳn mạng rồi tải lại trang để thử `sw.js`.
 
-**Gợi ý cho Phiên 2:**
+**Ghi chú gốc cho Phiên 2 (đã làm):**
 - Ảnh: thu nhỏ trên máy (cạnh dài 900px, JPEG 0.72, hàm dưới đây lấy từ bản thử) → gửi base64 lên Apps Script → lưu vào thư mục Drive “Sổ việc – Ảnh” → thêm cột “Ảnh” ở cuối Sheet giữ link.
   ```js
   function shrink(file){

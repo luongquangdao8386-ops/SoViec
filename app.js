@@ -1,11 +1,12 @@
-/* Sổ việc – app.js (Phiên 1)
+/* Sổ việc – app.js (Phiên 2)
  * Giao diện ghi việc + báo cáo, lưu vào Google Sheet qua Apps Script.
  * Mỗi thay đổi lưu ngay trên máy, rồi gửi lên Sheet (hết mạng thì giữ lại, có mạng tự gửi).
+ * Phiên 2: ảnh hiện trường (Google Drive), mở app không cần mạng (sw.js), lưu trữ cuối năm.
  */
 (() => {
 'use strict';
-const VER = '1.0';
-const LS = { api: 'soviec.api', tok: 'soviec.token', cache: 'soviec.cache', out: 'soviec.outbox', sync: 'soviec.lastSync' };
+const VER = '2.0';
+const LS = { api: 'soviec.api', tok: 'soviec.token', cache: 'soviec.cache', out: 'soviec.outbox', sync: 'soviec.lastSync', arch: 'soviec.arch', pc: 'soviec.photoCache' };
 
 /* ---------- tiện ích ---------- */
 const $ = s => document.querySelector(s);
@@ -36,6 +37,36 @@ const store = {
 };
 const getJ = (k, d) => { try { const v = store.get(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
 
+/* Ảnh và dữ liệu lưu trữ nằm trong IndexedDB (localStorage quá nhỏ cho ảnh).
+ * Khoá: 'p:<mã ảnh>' ảnh chụp chưa gửi · 'c:<mã file Drive>' ảnh đã tải về · 'a:<năm>' việc lưu trữ năm đó. */
+const db = (() => {
+  let op = null;
+  const mem = new Map();   // trình duyệt không có IndexedDB: giữ tạm trong bộ nhớ
+  const open = () => op || (op = new Promise(ok => {
+    try {
+      const r = indexedDB.open('soviec', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => ok(r.result);
+      r.onerror = r.onblocked = () => ok(null);
+    } catch (e) { ok(null); }
+  }));
+  const run = async (mode, fn) => {
+    const d = await open(); if (!d) return undefined;
+    return new Promise(ok => {
+      try {
+        const t = d.transaction('kv', mode), q = fn(t.objectStore('kv'));
+        t.oncomplete = () => ok(q && q.result !== undefined ? q.result : true);
+        t.onerror = t.onabort = () => ok(undefined);
+      } catch (e) { ok(undefined); }
+    });
+  };
+  return {
+    async get(k) { if (mem.has(k)) return mem.get(k); const v = await run('readonly', s => s.get(k)); return v === true || v === undefined ? null : v; },
+    async set(k, v) { const r = await run('readwrite', s => s.put(v, k)); if (r === undefined) mem.set(k, v); },
+    async del(k) { mem.delete(k); await run('readwrite', s => s.delete(k)); }
+  };
+})();
+
 /* ---------- biểu tượng, loại việc ---------- */
 const I = {
   cal: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', flag: 'M5 21V4h11l-2 4 2 4H5',
@@ -45,6 +76,10 @@ const I = {
   chart: 'M5 20v-8M12 20V5M19 20v-5', chev: 'm9 6 6 6-6 6', down: 'm6 9 6 6 6-6', check: 'm6 12.5 4 4 8-9',
   book: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
   back: 'M21 5H9l-6 7 6 7h12zM17 9l-6 6M11 9l6 6',
+  cam: 'M4 8h3l2-3h6l2 3h3v12H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  up: 'M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1 0 8M12 12v8M9 15l3-3 3 3',
+  arch: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
+  left: 'm15 5-7 7 7 7', right: 'm9 5 7 7-7 7',
   wifi: 'M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M12 20h.01M5 12.9a10 10 0 0 1 5.2-2.8M19 12.9a10 10 0 0 0-2.4-1.7M1.4 9a15 15 0 0 1 4.3-2.7M22.6 9A15 15 0 0 0 10.7 5'
 };
 const ic = (k, c) => `<svg class="i${c ? ' ' + c : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[k]}"/></svg>`;
@@ -78,14 +113,17 @@ const PRI = { gap: 'Gấp', thuong: 'Thường', thap: 'Khi rảnh' };
 const ST = { moi: 'Mới', lam: 'Đang làm', cho: 'Chờ', xong: 'Xong' };
 const WAIT = { 'vat-tu': 'Chờ vật tư', 'nha-thau': 'Chờ nhà thầu', 'duyet': 'Chờ duyệt', 'khac': 'Chờ việc khác' };
 const DUE = [['nay', 'Hôm nay', 0], ['mai', 'Ngày mai', 1], ['ba', '3 ngày', 3], ['tuan', '1 tuần', 7], ['khong', 'Không hạn', null]];
-const BLANK = { id: '', t: '', by: '', area: '', cat: '', due: '', pri: 'thuong', st: 'moi', wait: '', waitSince: '', created: '', done: '', notes: [] };
+const BLANK = { id: '', t: '', by: '', area: '', cat: '', due: '', pri: 'thuong', st: 'moi', wait: '', waitSince: '', created: '', done: '', notes: [], photos: [] };
+const MAX_PHOTOS = 12;
+const fileOk = x => /^[\w-]{20,80}$/.test(String(x || ''));
 const GIVERS = ['Giám đốc', 'Quản đốc xưởng', 'Phòng Kho', 'Phòng Hành chính', 'Phòng Kế toán', 'Phòng Sản xuất', 'Tự phát hiện'];
 
 /** Chuẩn hoá một việc (từ máy, từ Sheet) để mọi chỗ khác không phải đoán */
 function clean(t) {
   const o = { ...BLANK };
-  for (const k in BLANK) if (k !== 'notes') o[k] = t && t[k] != null ? String(t[k]) : BLANK[k];
+  for (const k in BLANK) if (k !== 'notes' && k !== 'photos') o[k] = t && t[k] != null ? String(t[k]) : BLANK[k];
   o.notes = Array.isArray(t && t.notes) ? t.notes.filter(n => n && String(n.x || '').trim()).map(n => ({ at: String(n.at || ''), x: String(n.x) })) : [];
+  o.photos = Array.isArray(t && t.photos) ? [...new Set(t.photos.map(String).filter(fileOk))] : [];
   if (!PRI[o.pri]) o.pri = 'thuong';
   if (!ST[o.st]) o.st = 'moi';
   if (o.cat && !CAT[o.cat]) o.cat = 'khac';
@@ -106,6 +144,8 @@ let loaded = !!cached;
 let outbox = getJ(LS.out, []);
 if (!Array.isArray(outbox)) outbox = [];
 let lastSync = +store.get(LS.sync) || 0;
+let archYears = getJ(LS.arch, []);
+if (!Array.isArray(archYears)) archYears = [];
 const canSave = store.set('soviec.test', '1');
 
 function saveLocal() {
@@ -148,25 +188,49 @@ function change(op) {
   queue(op); saveLocal(); drawSync();
   clearTimeout(fq); fq = setTimeout(() => sync(false), 400);
 }
+// Gửi việc (lưu, xoá) trước, ảnh sau: ảnh chỉ gắn được vào việc đã có trong Sheet.
+const nextOp = () => outbox.find(o => o.op === 'save' || o.op === 'del') || outbox[0];
 async function flush() {
   while (outbox.length) {
-    const op = outbox[0];
-    const r = op.op === 'del' ? await call('delete', { id: op.id }) : await call('save', { task: op.task });
+    const op = nextOp();
+    let r, pic = null;
+    if (op.op === 'del') r = await call('delete', { id: op.id });
+    else if (op.op === 'save') r = await call('save', { task: op.task });
+    else if (op.op === 'photo') {
+      pic = await db.get('p:' + op.id);
+      r = pic ? await call('addPhoto', { id: op.tid, pid: op.id, data: pic.data }) : { ok: false, bad: true, error: 'ảnh không còn trên máy.' };
+    } else if (op.op === 'unphoto') r = await call('delPhoto', { id: op.tid, file: op.file });
+    else r = { ok: false, bad: true, error: 'thay đổi không rõ.' };
     if (r.auth) { const e = new Error('auth'); e.auth = true; throw e; }
     if (!r.ok && !r.bad) { const e = new Error(r.error || 'Apps Script báo lỗi.'); throw e; }
-    if (!r.ok) toast('Không lưu được 1 việc: ' + (r.error || ''));
+    if (!r.ok) toast((op.op === 'photo' ? 'Không lưu được 1 ảnh: ' : 'Không lưu được 1 việc: ') + (r.error || ''));
+    if (op.op === 'photo') {
+      if (r.ok && r.file) {
+        await cachePhoto(r.file, pic.data);
+        const t = tasks.find(x => x.id === op.tid);
+        if (!outbox.some(x => x.seq === op.seq)) queue({ op: 'unphoto', id: 'u' + r.file, tid: op.tid, file: r.file });   // bị xoá lúc đang gửi
+        else if (t && !t.photos.includes(r.file)) t.photos.push(r.file);
+      }
+      db.del('p:' + op.id);
+    }
     outbox = outbox.filter(x => x.seq !== op.seq);
     saveLocal();
+    if (op.op === 'photo' && r.ok && r.file) swapPhoto(op.id, r.file);
   }
 }
 function applyServer(list) {
   const m = new Map();
   for (const t of list || []) if (t && t.id) m.set(t.id, clean(t));
-  for (const op of outbox) { if (op.op === 'save') m.set(op.id, clean(op.task)); else m.delete(op.id); }
+  for (const op of outbox) {
+    if (op.op === 'save') { const s = m.get(op.id), t = clean(op.task); if (s) t.photos = s.photos; m.set(op.id, t); }
+    else if (op.op === 'del') m.delete(op.id);
+  }
+  for (const op of outbox) if (op.op === 'unphoto') { const t = m.get(op.tid); if (t) t.photos = t.photos.filter(x => x !== op.file); }
   tasks = [...m.values()];
   loaded = true;
   saveLocal();
 }
+const pend = id => outbox.filter(o => o.op === 'photo' && o.tid === id).map(o => o.id);
 async function sync(pull) {
   if (!token || !apiUrl()) return;
   if (syncing) { again = true; againPull = againPull || !!pull; return syncing; }
@@ -180,6 +244,7 @@ async function sync(pull) {
         if (r.auth) { const e = new Error('auth'); e.auth = true; throw e; }
         if (!r.ok) throw new Error(r.error || 'Apps Script báo lỗi.');
         applyServer(r.tasks);
+        if (Array.isArray(r.archives)) setArch(r.archives);
       }
       sstate = 'ok'; serr = '';
       lastSync = Date.now(); store.set(LS.sync, String(lastSync));
@@ -196,10 +261,11 @@ async function sync(pull) {
   if (again) { const p = againPull; again = againPull = false; sync(p); }
 }
 function syncText() {
-  const n = outbox.length;
+  const n = outbox.length, np = outbox.filter(o => o.op === 'photo').length;
+  const pics = np ? ' (có ' + np + ' ảnh)' : '';
   if (!canSave) return ['Trình duyệt đang chặn lưu trên máy. Việc chỉ được lưu khi có mạng.', 'warn'];
-  if (sstate === 'sync') return [n ? 'Đang gửi ' + n + ' thay đổi lên Google Sheet…' : 'Đang đồng bộ với Google Sheet…', ''];
-  if (n) return ['Còn ' + n + ' thay đổi chưa gửi lên Google Sheet.' + (sstate === 'off' ? ' Sẽ tự gửi khi có mạng.' : sstate === 'err' ? ' ' + serr : ''), 'warn'];
+  if (sstate === 'sync') return [n ? 'Đang gửi ' + n + ' thay đổi' + pics + ' lên Google Sheet…' : 'Đang đồng bộ với Google Sheet…', ''];
+  if (n) return ['Còn ' + n + ' thay đổi' + pics + ' chưa gửi lên Google Sheet.' + (sstate === 'off' ? ' Sẽ tự gửi khi có mạng.' : sstate === 'err' ? ' ' + serr : ''), 'warn'];
   if (sstate === 'off') return ['Chưa kết nối được Google Sheet. Đang xem bản lưu trên máy.', 'warn'];
   if (sstate === 'err') return ['Lỗi đồng bộ: ' + serr, 'warn'];
   if (lastSync) { const d = new Date(lastSync); return ['Đã đồng bộ với Google Sheet lúc ' + hm(d) + (ymd(d) === TODAY ? '' : ' ngày ' + dm(ymd(d))), '']; }
@@ -291,6 +357,8 @@ function card(t) {
   if (t.by) M.push(`<span>${ic('user')}${esc(t.by)}</span>`);
   if (t.area) M.push(`<span>${ic('pin')}${esc(t.area)}</span>`);
   if (t.notes.length) M.push(`<span>${ic('note')}${t.notes.length}</span>`);
+  const np = t.photos.length + pend(t.id).length;
+  if (np) M.push(`<span class="mph">${ic('cam')}${np}</span>`);
   return `<article class="card${x ? ' done' : ''}" data-id="${esc(t.id)}">
   ${tile(catOf(t))}
   <div class="bd" data-act="open" role="button" tabindex="0">
@@ -332,6 +400,8 @@ function tipsHtml() {
     if (wd === 1) L.push(tip('chart', 'cool', '<b>Báo cáo tuần trước</b> đã sẵn sàng', 'data-rp="week|-1"'));
     if (day >= last - 1) L.push(tip('chart', 'cool', `<b>Báo cáo tháng ${d.getMonth() + 1}</b> đã sẵn sàng`, 'data-rp="month|0"'));
     if (day <= 3) L.push(tip('chart', 'cool', '<b>Báo cáo tháng trước</b> đã sẵn sàng', 'data-rp="month|-1"'));
+    const A = archInfo();
+    if (A.old) L.push(tip('arch', 'cool', `<b>Lưu trữ năm cũ:</b> có ${A.old} việc đã xong từ năm ${A.oldYear} trở về trước. Chuyển sang trang lưu trữ cho app nhẹ.`, 'data-go="arch"'));
   }
   return L.length ? '<div class="tips">' + L.join('') + '</div>' : '';
 }
@@ -373,6 +443,45 @@ function renderViec() {
   $('#list').innerHTML = h;
 }
 
+/* ---------- lưu trữ cuối năm ---------- */
+// Việc đã xong được chuyển sang trang LuuTru_<năm xong> trong Sheet. Báo cáo năm cũ đọc lại từ đó.
+const ARCH = {};   // năm -> danh sách việc | 'load' | 'fail'
+function setArch(a) { archYears = a.map(Number).filter(y => y > 1999).sort(); store.set(LS.arch, JSON.stringify(archYears)); }
+function archInfo() {
+  const Y = +TODAY.slice(0, 4), dec = pd(TODAY).getMonth() === 11, by = {};
+  for (const t of tasks) if (t.st === 'xong' && t.done) { const y = +t.done.slice(0, 4); (by[y] = by[y] || 0); by[y]++; }
+  let old = 0, oldYear = 0;
+  for (const y in by) if (+y < Y) { old += by[y]; oldYear = Math.max(oldYear, +y); }
+  const yr = dec ? Y : Y - 1, n = old + (dec ? by[Y] || 0 : 0);
+  return { old, oldYear, year: yr, n, by };
+}
+async function loadArch(y, force) {
+  if (ARCH[y] === 'load' || (Array.isArray(ARCH[y]) && !force)) return;
+  ARCH[y] = 'load';
+  const c = await db.get('a:' + y);
+  if (c && Array.isArray(c.tasks) && !force) { ARCH[y] = c.tasks.map(clean); if (tab === 'bc') renderReport(); return; }
+  try {
+    if (!token) throw new Error('auth');
+    const r = await call('listArchive', { year: y });
+    if (!r.ok) throw new Error(r.error || 'Apps Script báo lỗi.');
+    ARCH[y] = (r.tasks || []).map(clean);
+    db.set('a:' + y, { at: Date.now(), tasks: ARCH[y] });
+  } catch (e) { ARCH[y] = c && Array.isArray(c.tasks) ? c.tasks.map(clean) : 'fail'; }
+  if (tab === 'bc') renderReport();
+}
+/** Việc dùng cho báo cáo kỳ bắt đầu từ ngày s: việc trong app + việc đã lưu trữ có thể liên quan. */
+function reportSrc(s) {
+  const y0 = +s.slice(0, 4), need = archYears.filter(y => y >= y0), have = new Set(tasks.map(t => t.id));
+  let src = tasks; const wait = [], fail = [];
+  for (const y of need) {
+    const a = ARCH[y];
+    if (Array.isArray(a)) src = src.concat(a.filter(t => !have.has(t.id)));
+    else if (a === 'fail') fail.push(y);
+    else { wait.push(y); loadArch(y); }
+  }
+  return { src, wait, fail, have };
+}
+
 /* ---------- báo cáo ---------- */
 let rp = { mode: 'week', off: 0 };
 function calc() {
@@ -380,9 +489,10 @@ function calc() {
   if (rp.mode === 'week') { s = add(weekStart(TODAY), rp.off * 7); e = add(s, 6); range = dm(s) + ' – ' + dm(e) + '/' + pd(e).getFullYear(); label = 'Tuần ' + range; }
   else { const d = pd(TODAY), f = new Date(d.getFullYear(), d.getMonth() + rp.off, 1), l = new Date(f.getFullYear(), f.getMonth() + 1, 0); s = ymd(f); e = ymd(l); range = (f.getMonth() + 1) + '/' + f.getFullYear(); label = 'Tháng ' + range; }
   const cd = t => t.created.slice(0, 10);
-  const moi = tasks.filter(t => cd(t) >= s && cd(t) <= e);
-  const xong = tasks.filter(t => t.done && t.done >= s && t.done <= e).sort((a, b) => a.done.localeCompare(b.done));
-  const ton = tasks.filter(t => cd(t) <= e && (!t.done || t.done > e)).sort(sortT);
+  const R = reportSrc(s), all = R.src;
+  const moi = all.filter(t => cd(t) >= s && cd(t) <= e);
+  const xong = all.filter(t => t.done && t.done >= s && t.done <= e).sort((a, b) => a.done.localeCompare(b.done));
+  const ton = all.filter(t => cd(t) <= e && (!t.done || t.done > e)).sort(sortT);
   const cut = e < TODAY ? add(e, 1) : TODAY;
   const tre = ton.filter(t => t.due && t.due < cut);
   const wd = xong.filter(t => t.due), ok = wd.filter(t => t.done <= t.due).length;
@@ -390,7 +500,7 @@ function calc() {
   const tally = f => { const m = {}; for (const t of xong) { const k = f(t); (m[k] = m[k] || { x: 0, t: 0 }).x++; } for (const t of ton) { const k = f(t); (m[k] = m[k] || { x: 0, t: 0 }).t++; } return Object.entries(m).sort((a, b) => (b[1].x + b[1].t) - (a[1].x + a[1].t)); };
   const cats = tally(catOf), giv = tally(t => t.by || 'Chưa ghi người giao');
   const mx = a => Math.max(1, ...a.map(([, v]) => v.x + v.t));
-  return { s, e, label, range, moi, xong, ton, tre, pct, cats, giv, mc: mx(cats), mg: mx(giv), cut };
+  return { s, e, label, range, moi, xong, ton, tre, pct, cats, giv, mc: mx(cats), mg: mx(giv), cut, R };
 }
 function tonStatus(t, cut) {
   const p = [];
@@ -429,7 +539,10 @@ function renderReport() {
   $('#rp-next').disabled = rp.off >= 0;
   document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === rp.mode)));
   const kname = rp.mode === 'week' ? (cur ? 'Tuần này' : 'Tuần đó') : (cur ? 'Tháng này' : 'Tháng đó');
-  $('#rp').innerHTML = `<div class="rhero"><span class="lbl">${kname} bạn đã xong</span><div class="big"><b>${P.xong.length}</b>việc</div>${bars(P)}</div>
+  const li = t => P.R.have.has(t.id) ? `data-act="open" data-id="${esc(t.id)}" tabindex="0"` : 'class="ar"';
+  const note = P.R.wait.length ? `<p class="hint">Đang tải dữ liệu lưu trữ năm ${P.R.wait.join(', ')}…</p>`
+    : P.R.fail.length ? `<p class="hint warn">Chưa tải được trang lưu trữ năm ${P.R.fail.join(', ')} (cần mạng). Số liệu kỳ này có thể thiếu. <button type="button" class="lnk" id="arch-retry">Thử lại</button></p>` : '';
+  $('#rp').innerHTML = note + `<div class="rhero"><span class="lbl">${kname} bạn đã xong</span><div class="big"><b>${P.xong.length}</b>việc</div>${bars(P)}</div>
  <div class="kpis">
   <div class="kpi"><b>${P.moi.length}</b><span>Việc mới nhận</span></div>
   <div class="kpi"><b>${P.ton.length}</b><span>Còn tồn${P.tre.length ? '<br><em class="warn">' + P.tre.length + ' trễ hạn</em>' : ''}</span></div>
@@ -439,9 +552,9 @@ function renderReport() {
  ${P.cats.length ? '<h3>Theo loại việc</h3>' + P.cats.map(([k, v]) => barRow(tile(k, 'sm'), CAT[k].n, v, P.mc)).join('') : ''}
  ${P.giv.length ? '<h3>Theo người giao</h3>' + P.giv.map(([k, v]) => barRow(`<span class="tile sm" style="--c:#5a6478;--cd:#a3adc2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${I.user}"/></svg></span>`, k, v, P.mg)).join('') : ''}
  <h3>Việc đã xong · ${P.xong.length}</h3>
- ${P.xong.length ? '<ul class="rl">' + P.xong.map(t => `<li data-act="open" data-id="${esc(t.id)}" tabindex="0">${tile(catOf(t), 'sm')}<span>${esc(t.t)}<small>${esc([dm(t.done), t.by].filter(Boolean).join(' · '))}</small></span></li>`).join('') + '</ul>' : '<p class="empty">Chưa có việc nào xong trong kỳ này.</p>'}
+ ${P.xong.length ? '<ul class="rl">' + P.xong.map(t => `<li ${li(t)}>${tile(catOf(t), 'sm')}<span>${esc(t.t)}<small>${esc([dm(t.done), t.by].filter(Boolean).join(' · '))}</small></span></li>`).join('') + '</ul>' : '<p class="empty">Chưa có việc nào xong trong kỳ này.</p>'}
  <h3>Việc còn tồn · ${P.ton.length}</h3>
- ${P.ton.length ? '<ul class="rl">' + P.ton.map(t => `<li data-act="open" data-id="${esc(t.id)}" tabindex="0">${tile(catOf(t), 'sm')}<span>${esc(t.t)}<small class="${t.due && t.due < P.cut ? 'warn' : ''}">${esc(tonStatus(t, P.cut))}</small></span></li>`).join('') + '</ul>' : '<p class="empty">Không còn việc tồn.</p>'}`;
+ ${P.ton.length ? '<ul class="rl">' + P.ton.map(t => `<li ${li(t)}>${tile(catOf(t), 'sm')}<span>${esc(t.t)}<small class="${t.due && t.due < P.cut ? 'warn' : ''}">${esc(tonStatus(t, P.cut))}</small></span></li>`).join('') + '</ul>' : '<p class="empty">Không còn việc tồn.</p>'}`;
   $('#copytxt').hidden = true;
 }
 function reportText() {
@@ -484,6 +597,142 @@ function toggle(id, el) {
   setTimeout(() => { render(); toast('Đã xong: ' + t.t, undo); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 280);
 }
 
+/* ---------- ảnh hiện trường ---------- */
+// Thu nhỏ trên máy (cạnh dài 900px, JPEG 0.72) rồi mới lưu và gửi: ảnh iPhone 3–4 MB còn khoảng 100 KB.
+function shrink(file) {
+  return new Promise((ok, no) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 900 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', 0.72));
+    };
+    im.onerror = () => { URL.revokeObjectURL(u); no(new Error('img')); };
+    im.src = u;
+  });
+}
+// Ảnh đã tải về được giữ trên máy để xem lại khi mất mạng (tối đa 200 ảnh gần nhất).
+async function cachePhoto(f, data) {
+  await db.set('c:' + f, { data, at: Date.now() });
+  let L = getJ(LS.pc, []); if (!Array.isArray(L)) L = [];
+  L = L.filter(x => x !== f); L.push(f);
+  while (L.length > 200) db.del('c:' + L.shift());
+  store.set(LS.pc, JSON.stringify(L));
+}
+const want = new Map(), inflight = new Map();
+let wantT = 0;
+async function photoSrc(k) {
+  const v = await db.get(k);
+  if (v && v.data) return v.data;
+  if (k[0] !== 'c' || !token || !apiUrl()) return '';
+  const f = k.slice(2);
+  if (!inflight.has(f)) {
+    const pr = new Promise(ok => { want.set(f, ok); clearTimeout(wantT); wantT = setTimeout(pullPhotos, 30); });
+    inflight.set(f, pr); pr.then(() => inflight.delete(f));
+  }
+  return inflight.get(f);
+}
+async function pullPhotos() {
+  const all = [...want.entries()]; want.clear();
+  for (let i = 0; i < all.length; i += 4) {
+    const part = all.slice(i, i + 4);
+    let data = {};
+    try { const r = await call('photo', { files: part.map(x => x[0]) }); if (r.ok) data = r.data || {}; } catch (e) { /* mất mạng */ }
+    for (const [f, ok] of part) { const d = data[f] || ''; if (d) await cachePhoto(f, d); ok(d); }
+  }
+}
+/** Các ảnh của việc đang mở: 'c:<file Drive>' đã lưu, 'p:<mã>' chụp xong nhưng chưa gửi. */
+function photoKeys() {
+  if (!ed) return [];
+  if (ed._new) return ed._pp.map(p => 'p:' + p);
+  const t = tasks.find(x => x.id === ed.id);
+  return [...(t ? t.photos : []).map(f => 'c:' + f), ...pend(ed.id).map(p => 'p:' + p)];
+}
+function drawPhotos() {
+  const el = $('#ph'); if (!el) return;
+  const K = photoKeys();
+  el.innerHTML = K.map((k, i) => `<button type="button" class="pt${k[0] === 'p' ? ' pd' : ''}" data-ph="${esc(k)}" aria-label="Xem ảnh ${i + 1}${k[0] === 'p' ? ', chưa gửi' : ''}"><img alt="">${k[0] === 'p' ? '<i>' + ic('up') + '</i>' : ''}</button>`).join('')
+    + (K.length < MAX_PHOTOS ? `<button type="button" class="pa" id="ph-add">${ic('cam')}<span>${K.length ? 'Thêm ảnh' : 'Chụp ảnh'}</span></button>` : '');
+  el.querySelectorAll('[data-ph]').forEach(async b => {
+    const src = await photoSrc(b.dataset.ph);
+    const im = b.querySelector('img');
+    if (src) { im.src = src; b.classList.add('ok'); } else b.classList.add('miss');
+  });
+}
+function swapPhoto(pid, file) {
+  if (ed && !ed._new) drawPhotos();
+  const i = pv.keys.indexOf('p:' + pid); if (i >= 0) { pv.keys[i] = 'c:' + file; if (!$('#pv').hidden && i === pv.i) $('#pv-n').textContent = (pv.i + 1) + '/' + pv.keys.length; }
+}
+async function addPhotos(files) {
+  if (!ed) return;
+  const id = ed.id, isNew = !!ed._new, me = ed;
+  let room = MAX_PHOTOS - photoKeys().length, added = 0, bad = 0, full = false;
+  for (const f of files) {
+    if (room <= 0) { full = true; break; }
+    let data;
+    try { data = await shrink(f); } catch (e) { bad++; continue; }
+    const pid = 'p' + uid().slice(1);
+    await db.set('p:' + pid, { data, at: Date.now() });
+    if (isNew) { if (ed !== me) { db.del('p:' + pid); return; } ed._pp.push(pid); }
+    else if (tasks.some(x => x.id === id)) change({ op: 'photo', id: pid, tid: id });
+    else { db.del('p:' + pid); continue; }
+    room--; added++;
+  }
+  drawPhotos(); if (!isNew) render();
+  if (full) toast('Mỗi việc giữ tối đa ' + MAX_PHOTOS + ' ảnh.');
+  else if (bad) toast('Không đọc được ' + bad + ' ảnh.');
+  else if (added && !isNew) toast(added > 1 ? 'Đã thêm ' + added + ' ảnh.' : 'Đã thêm ảnh.');
+}
+function removePhoto(k) {
+  const v = k.slice(2);
+  db.del(k);
+  if (ed._new) { ed._pp = ed._pp.filter(x => x !== v); return; }
+  if (k[0] === 'p') { outbox = outbox.filter(o => !(o.op === 'photo' && o.id === v)); saveLocal(); drawSync(); return; }
+  const t = tasks.find(x => x.id === ed.id); if (t) t.photos = t.photos.filter(x => x !== v);
+  change({ op: 'unphoto', id: 'u' + v, tid: ed.id, file: v });
+}
+
+/* xem ảnh to */
+const pv = { keys: [], i: 0, arm: false };
+function openViewer(k) {
+  pv.keys = photoKeys(); pv.i = Math.max(0, pv.keys.indexOf(k));
+  $('#pv').hidden = false; lockScroll(true); showPv();
+}
+function closeViewer() { $('#pv').hidden = true; $('#pv-img').removeAttribute('src'); lockScroll(false); }
+async function showPv() {
+  const k = pv.keys[pv.i]; pv.arm = false;
+  if (!k) return closeViewer();
+  $('#pv-n').textContent = (pv.i + 1) + '/' + pv.keys.length + (k[0] === 'p' ? ' · chưa gửi' : '');
+  $('#pv-del').textContent = 'Xoá ảnh';
+  $('#pv-prev').hidden = $('#pv-next').hidden = pv.keys.length < 2;
+  const img = $('#pv-img'), m = $('#pv-msg');
+  img.removeAttribute('src'); m.hidden = false; m.textContent = 'Đang tải ảnh…';
+  const src = await photoSrc(k);
+  if (pv.keys[pv.i] !== k || $('#pv').hidden) return;
+  if (src) { img.src = src; m.hidden = true; }
+  else m.textContent = navigator.onLine === false ? 'Cần có mạng để tải ảnh này lần đầu.' : 'Không tải được ảnh. Có thể ảnh đã bị xoá trên Google Drive.';
+}
+function stepPv(d) { if (pv.keys.length < 2) return; pv.i = (pv.i + d + pv.keys.length) % pv.keys.length; showPv(); }
+$('#pv').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'pv-x') return closeViewer();
+  if (b.id === 'pv-prev') return stepPv(-1);
+  if (b.id === 'pv-next') return stepPv(1);
+  if (b.id === 'pv-del') {
+    if (!pv.arm) { pv.arm = true; b.textContent = 'Bấm lần nữa để xoá'; return; }
+    if (!ed) return closeViewer();
+    removePhoto(pv.keys[pv.i]);
+    pv.keys = photoKeys(); pv.i = Math.min(pv.i, pv.keys.length - 1);
+    drawPhotos(); render(); toast('Đã xoá ảnh.');
+    if (pv.keys.length) showPv(); else closeViewer();
+  }
+});
+let tx0 = null;
+$('#pv').addEventListener('touchstart', e => { tx0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+$('#pv').addEventListener('touchend', e => { if (tx0 === null) return; const dx = e.changedTouches[0].clientX - tx0; tx0 = null; if (Math.abs(dx) > 60) stepPv(dx < 0 ? 1 : -1); });
+$('#f-photo').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) addPhotos(f); });
+
 /* ---------- bảng nhập ---------- */
 let ed = null, delArm = false;
 function recent(f, n) {
@@ -493,17 +742,21 @@ function recent(f, n) {
 const chip = (g, k, l) => `<button type="button" class="chip" data-g="${g}" data-k="${k}" aria-pressed="false">${l}</button>`;
 const notesHtml = () => ed.notes.map(n => `<li>${esc(n.x)}${n.at ? '<small>' + esc(at2(n.at)) + '</small>' : ''}</li>`).join('');
 const DEF = { due: () => add(TODAY, 3), pri: () => 'thuong', by: () => '', area: () => '' };
-function lockScroll(on) { document.body.classList.toggle('lock', on || !$('#ov').hidden || !$('#ov2').hidden || !$('#gate').hidden); }
+function lockScroll(on) { document.body.classList.toggle('lock', on || !$('#ov').hidden || !$('#ov2').hidden || !$('#gate').hidden || !$('#pv').hidden); }
 function openSheet(id) {
   const t = id && tasks.find(x => x.id === id);
   if (id && !t) return;
-  ed = t ? JSON.parse(JSON.stringify(t)) : { ...BLANK, notes: [], due: add(TODAY, 3), _new: true, _man: {}, _auto: {}, _open: false };
+  ed = t ? JSON.parse(JSON.stringify(t)) : { ...BLANK, notes: [], photos: [], due: add(TODAY, 3), _new: true, _man: {}, _auto: {}, _open: false, _pp: [] };
   delArm = false;
   $('#ov').hidden = false; lockScroll(true);
   drawSheet();
   if (ed._new) $('#f-t').focus();
 }
-function closeSheet() { $('#ov').hidden = true; ed = null; lockScroll(false); }
+function closeSheet() {
+  if (ed && ed._new) for (const p of ed._pp) db.del('p:' + p);   // huỷ việc mới thì bỏ luôn ảnh vừa chụp
+  if (!$('#pv').hidden) closeViewer();
+  $('#ov').hidden = true; ed = null; lockScroll(false);
+}
 function drawSheet() {
   const e = ed, nw = !!e._new;
   const rc = f => recent(f).map(v => `<button type="button" class="chip s" data-fill="${f}" data-v="${esc(v)}">${esc(v)}</button>`).join('');
@@ -512,6 +765,7 @@ function drawSheet() {
  <textarea id="f-t" rows="${nw ? 3 : 2}" placeholder="Việc gì cần làm?" aria-label="Nội dung việc">${esc(e.t)}</textarea>
  ${nw ? `<p class="hint" id="f-err">Gõ hoặc bấm micro trên bàn phím để nói, ví dụ: “Thay đèn kho thành phẩm mai gấp, quản đốc giao”. App tự nhận ra hạn, mức gấp, người giao, khu vực và loại việc.</p>
  <div class="sum" id="sum"></div>
+ <div class="ph" id="ph"></div>
  <button type="button" class="btn wide big" id="sh-ok2">Lưu việc</button>
  <button type="button" class="lnk" id="more" aria-expanded="${!!e._open}">Sửa chi tiết ${ic('down')}</button>` : '<p class="hint warn" id="f-err" hidden></p>'}
  <div id="det"${nw && !e._open ? ' hidden' : ''}>
@@ -530,13 +784,15 @@ function drawSheet() {
   <label class="lb" for="f-area">Khu vực / thiết bị</label>
   <input id="f-area" type="text" value="${esc(e.area)}" placeholder="VD: Phòng máy nén, tủ điện DB-02" autocomplete="off">
   <div class="chips mt8">${rc('area')}</div>
-  ${nw ? '' : `<label class="lb" for="f-n">Ghi chú cập nhật</label>
+  ${nw ? '' : `<span class="lb">Ảnh hiện trường</span>
+  <div class="ph" id="ph"></div>
+  <label class="lb" for="f-n">Ghi chú cập nhật</label>
   <div class="nrow"><input id="f-n" type="text" placeholder="VD: đã gọi nhà thầu, hẹn thứ năm" autocomplete="off"><button type="button" class="btn" id="n-add">Thêm</button></div>
   <ul class="notes" id="notes">${notesHtml()}</ul>
   <p class="meta">${e.created ? 'Ghi lúc ' + esc(at2(e.created.replace('T', ' '))) : 'Ghi trực tiếp trong Google Sheet'}${e.done ? ' · Xong ' + esc(dm(e.done)) : ''}</p>
   <button type="button" class="btn ghost danger wide" id="del">Xoá việc này</button>`}
  </div>`;
-  syncSheet();
+  syncSheet(); drawPhotos();
 }
 function dueKey(d) { if (!d) return 'khong'; for (const [k, , n] of DUE) if (n !== null && d === add(TODAY, n)) return k; return ''; }
 const sc = (i, t, a) => `<button type="button" class="sc${a ? ' auto' : ''}" data-more="1">${ic(i)}${esc(t)}</button>`;
@@ -579,9 +835,10 @@ function commit() {
   if (!t) { const f = $('#f-t'); f.classList.add('err'); f.focus(); const m = $('#f-err'); m.hidden = false; m.textContent = 'Ghi nội dung việc trước đã.'; m.className = 'hint warn'; return; }
   const isNew = !!ed._new, o = clean({ ...ed, t, by: ed.by.trim(), area: ed.area.trim() });
   o.cat = o.cat || detect(o.t + ' ' + o.area);
-  if (isNew) { o.id = uid(); o.created = stamp().replace(' ', 'T'); tasks.push(o); }
-  else { const i = tasks.findIndex(x => x.id === o.id); if (i >= 0) tasks[i] = o; else tasks.push(o); }
+  if (isNew) { o.id = uid(); o.created = stamp().replace(' ', 'T'); o.photos = []; tasks.push(o); }
+  else { const i = tasks.findIndex(x => x.id === o.id); if (i >= 0) { o.photos = tasks[i].photos; tasks[i] = o; } else tasks.push(o); }
   change({ op: 'save', task: o });
+  if (isNew) { for (const p of ed._pp) queue({ op: 'photo', id: p, tid: o.id }); ed._pp = []; saveLocal(); }
   closeSheet();
   if (isNew && tab === 'viec' && flt !== 'all') flt = 'all';
   render(); toast(isNew ? 'Đã ghi việc.' : 'Đã lưu thay đổi.');
@@ -593,6 +850,8 @@ ov.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !ed) return;
   if (b.id === 'sh-x') return closeSheet();
   if (b.id === 'sh-ok' || b.id === 'sh-ok2') return commit();
+  if (b.id === 'ph-add') return $('#f-photo').click();
+  if (b.dataset.ph) return openViewer(b.dataset.ph);
   if (b.id === 'more' || b.dataset.more) {
     ed._open = b.id === 'more' ? !ed._open : true; $('#det').hidden = !ed._open;
     const m = $('#more'); if (m) m.setAttribute('aria-expanded', String(ed._open));
@@ -647,12 +906,41 @@ function openSet() {
    </div>
    <p class="hint warn" id="st-perr" hidden></p>
    <button type="button" class="btn ghost wide" id="st-pin">Đổi PIN</button></section>
+  ${archHtml()}
   <section class="sg"><h3>Khoá app</h3><p>Lần mở sau phải nhập PIN. Việc chưa gửi vẫn được giữ.</p>
    <button type="button" class="btn ghost wide" id="st-lock">Khoá ngay</button></section>
   <section class="sg"><h3>Link Apps Script</h3><p class="url">${esc(u)}</p><p>${own ? 'Đã dán trên máy này.' : 'Lấy từ file config.js trên GitHub.'}</p>
    <button type="button" class="btn ghost wide" id="st-url">Đổi link</button></section>
   <p class="meta">Sổ việc ${VER} · Dữ liệu nằm trong Google Sheet “Sổ việc” của bạn.</p>`;
   ov2.hidden = false; lockScroll(true); drawSync();
+}
+function archHtml() {
+  const A = archInfo(), Y = +TODAY.slice(0, 4);
+  const have = archYears.length ? '<p>Đã có trong Sheet: ' + archYears.map(y => '<b>LuuTru_' + y + '</b>').join(', ') + '.</p>' : '';
+  const btn = A.n ? `<button type="button" class="btn ghost wide" id="st-arch-go" data-arch="${A.year}">Chuyển ${A.n} việc đã xong đến hết năm ${A.year}</button>`
+    : `<p>${A.year === Y ? 'Không còn việc đã xong nào cần lưu trữ.' : 'Chưa có việc nào cần lưu trữ. Từ tháng 12 sẽ có nút lưu trữ năm ' + Y + '.'}</p>`;
+  return `<section class="sg" id="st-arch"><h3>Lưu trữ cuối năm</h3>
+   <p>Chuyển việc đã xong sang trang <b>LuuTru_&lt;năm&gt;</b> trong Google Sheet để app luôn nhẹ. Việc chưa xong giữ nguyên. Báo cáo năm cũ vẫn xem được.</p>
+   ${have}${btn}<p class="hint warn" id="st-aerr" hidden></p></section>`;
+}
+async function doArchive(b) {
+  const y = +b.dataset.arch, er = $('#st-aerr');
+  if (!b.dataset.arm) { b.dataset.arm = '1'; b.textContent = 'Bấm lần nữa để chuyển sang LuuTru'; return; }
+  b.disabled = true; b.textContent = 'Đang chuyển…'; er.hidden = true;
+  const fail = m => { b.disabled = false; delete b.dataset.arm; b.textContent = 'Thử lại'; er.hidden = false; er.textContent = m; };
+  await sync(false);
+  if (!token) return;
+  if (outbox.length) return fail('Còn thay đổi chưa gửi lên Google Sheet. Cần có mạng để lưu trữ.');
+  try {
+    const r = await call('archive', { year: y });
+    if (r.auth) return needPin('Hãy nhập lại PIN.');
+    if (!r.ok) return fail(r.error || 'Apps Script báo lỗi.');
+    if (Array.isArray(r.archives)) setArch(r.archives);
+    for (const k in r.years || {}) { delete ARCH[k]; db.del('a:' + k); }
+    await sync(true);
+    toast(r.moved ? 'Đã chuyển ' + r.moved + ' việc sang trang lưu trữ.' : 'Không có việc nào cần chuyển.');
+    if (!ov2.hidden) { const s = $('#st-arch'); s.outerHTML = archHtml(); }
+  } catch (e) { fail(e.message); }
 }
 function closeSet() { ov2.hidden = true; lockScroll(false); }
 ov2.addEventListener('click', async e => {
@@ -666,6 +954,7 @@ ov2.addEventListener('click', async e => {
     return;
   }
   if (b.id === 'st-url') { closeSet(); return gate('url'); }
+  if (b.dataset.arch) return doArchive(b);
   if (b.id === 'st-pin') {
     const o = $('#st-old').value.trim(), n = $('#st-new').value.trim(), er = $('#st-perr');
     const bad = m => { er.hidden = false; er.textContent = m; };
@@ -788,7 +1077,7 @@ $('#gate').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.
 
 /* ---------- sự kiện chung ---------- */
 document.addEventListener('click', async e => {
-  if (ov.contains(e.target) || ov2.contains(e.target) || $('#gate').contains(e.target)) return;
+  if (ov.contains(e.target) || ov2.contains(e.target) || $('#gate').contains(e.target) || $('#pv').contains(e.target)) return;
   const b = e.target.closest('button,[data-act]'); if (!b) return;
   if (b.id === 'fab') return openSheet();
   if (b.id === 'gbtn') return openSet();
@@ -796,6 +1085,8 @@ document.addEventListener('click', async e => {
   if (b.id === 'sbtn') { const q = $('#q'); q.hidden = !q.hidden; if (q.hidden) { q.value = ''; renderViec(); } else q.focus(); return; }
   if (b.dataset.tab) return show(b.dataset.tab);
   if (b.dataset.f) { flt = b.dataset.f; return renderViec(); }
+  if (b.dataset.go === 'arch') { openSet(); const a = $('#st-arch'); if (a) a.scrollIntoView({ block: 'start' }); return; }
+  if (b.id === 'arch-retry') { for (const y in ARCH) if (ARCH[y] === 'fail') delete ARCH[y]; return renderReport(); }
   if (b.dataset.rp) { const [m, o] = b.dataset.rp.split('|'); rp = { mode: m, off: +o }; return show('bc'); }
   if (b.dataset.mode) { rp = { mode: b.dataset.mode, off: 0 }; return renderReport(); }
   if (b.dataset.nav) { rp.off = Math.min(0, rp.off + (+b.dataset.nav)); return renderReport(); }
@@ -815,6 +1106,10 @@ document.addEventListener('keydown', e => {
     else if (PINMODE[gs.mode] && e.key === 'Backspace') { e.preventDefault(); key('x'); }
     return;
   }
+  if (!$('#pv').hidden) {
+    if (e.key === 'Escape') closeViewer(); else if (e.key === 'ArrowLeft') stepPv(-1); else if (e.key === 'ArrowRight') stepPv(1);
+    return;
+  }
   if (e.key === 'Escape') { if (ed) return closeSheet(); if (!ov2.hidden) return closeSet(); }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-act=open]') && e.target.tagName !== 'BUTTON') {
     e.preventDefault(); const r = e.target.closest('[data-id]'); if (r) openSheet(r.dataset.id);
@@ -828,6 +1123,11 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('online', () => { if (token && $('#gate').hidden) sync(true); });
 setInterval(() => { if (token && outbox.length && !syncing && $('#gate').hidden) sync(false); }, 30000);
+
+// Mở app khi không có mạng: sw.js giữ sẵn các file giao diện trên máy.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* không sao, app vẫn chạy khi có mạng */ }); });
+}
 
 boot();
 })();

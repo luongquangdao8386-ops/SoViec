@@ -7,7 +7,7 @@ r = E.post({ action: 'status' }); assert.deepStrictEqual([r.ok, r.hasPin], [true
 r = E.post({ action: 'list', token: 'x' }); assert(r.auth, 'list without token must be auth error');
 r = E.post({ action: 'setPin', pin: '12345' }); assert(!r.ok && /6 chữ số/.test(r.error));
 r = E.post({ action: 'setPin', pin: '123456' }); assert(r.ok && /^[a-f0-9]{64}$/.test(r.token)); const tok = r.token;
-assert.strictEqual(E.sheet().data[0][0], 'Mã'); assert.strictEqual(E.sheet().data[0].length, 14);
+assert.strictEqual(E.sheet().data[0][0], 'Mã'); assert.strictEqual(E.sheet().data[0].length, 15); assert.strictEqual(E.sheet().data[0][14], 'Ảnh');
 r = E.post({ action: 'setPin', pin: '999999' }); assert(!r.ok && /đã được tạo/.test(r.error));
 r = E.post({ action: 'status' }); assert(r.hasPin);
 // save
@@ -61,4 +61,94 @@ E.api.resetPin(); assert(!E.post({ action: 'status' }).hasPin); assert.strictEqu
 assert(!E.post('not json').ok);
 r = E.post({ action: 'setPin', pin: '333333' }); assert(r.ok); r = E.post({ action: 'zzz', token: r.token }); assert(/Không rõ/.test(r.error));
 console.log('doGet:', E.api.doGet().getContent());
+
+/* ================= Phiên 2 ================= */
+const JPG = 'data:image/jpeg;base64,' + Buffer.from('fake-jpeg-bytes-' + 'x'.repeat(50)).toString('base64');
+
+// --- 1. Sheet thật của Phiên 1: 14 cột có dữ liệu + 1 cột người dùng tự thêm. Không được mất / đổi thứ tự.
+{
+  const P = makeEnv();
+  const sh = P.ss.insertSheet('Viec', 0);
+  const head = ['Mã', 'Nội dung', 'Người giao', 'Khu vực / thiết bị', 'Loại việc', 'Hạn', 'Ưu tiên', 'Trạng thái', 'Lý do chờ', 'Ngày bắt đầu chờ', 'Ngày ghi', 'Ngày xong', 'Ghi chú cập nhật', 'Sửa lần cuối', 'Ghi chú riêng'];
+  sh.data.push(head.slice());
+  sh.data.push(['kold1', 'Thay đèn kho', 'Quản đốc xưởng', 'Kho', 'Chiếu sáng', '2025-12-20', 'Gấp', 'Xong', '', '', '2025-12-10 08:00', '2025-12-19', '', '2025-12-19 10:00', 'cột tôi tự ghi 1']);
+  sh.data.push(['kold2', 'Sửa bơm nước', '', 'Bể nước', 'Nước', '2026-01-05', 'Thường', 'Đang làm', '', '', '2025-12-28 09:00', '', '', '2025-12-29 10:00', 'cột tôi tự ghi 2']);
+  sh.data.push(['kold3', 'Mua aptomat', '', '', 'Giấy tờ, mua sắm', '', 'Thường', 'Xong', '', '', '2026-03-01 09:00', '2026-03-02', '', '2026-03-02 10:00', '']);
+  sh.data.push(['kold4', 'Xong không ghi ngày', '', '', '', '', 'Thường', 'Xong', '', '', '2024-05-01 09:00', '', '', '2024-05-03 10:00', 'x']);
+  const before = JSON.stringify(sh.data.map(r => r.slice(0, 15)));
+  P.api.setup();
+  assert.strictEqual(JSON.stringify(sh.data.map(r => r.slice(0, 15))), before, 'setup must not touch old columns');
+  assert.strictEqual(sh.data[0][15], 'Ảnh', 'photo column appended AFTER user column');
+  P.api.setup(); assert.strictEqual(sh.data[0].filter(x => x === 'Ảnh').length, 1, 'setup twice adds one column');
+  assert.strictEqual(Object.values(P.drive.folders).filter(f => f.name === 'Sổ việc – Ảnh').length, 1, 'drive folder created');
+  P.api.setup(); assert.strictEqual(Object.values(P.drive.folders).length, 1, 'folder reused');
+  r = P.post({ action: 'setPin', pin: '111111' }); const tk = r.token;
+  r = P.post({ action: 'list', token: tk }); assert.strictEqual(r.tasks.length, 4); assert.deepStrictEqual(r.tasks[0].photos, []); assert.deepStrictEqual(r.archives, []);
+
+  // ảnh
+  r = P.post({ action: 'addPhoto', token: tk, id: 'kold2', pid: 'p1', data: JPG }); assert(r.ok, JSON.stringify(r));
+  const f1 = r.file; assert(/^file_/.test(f1)); assert.deepStrictEqual(r.photos, [f1]);
+  assert.strictEqual(sh.data[2][15], 'https://drive.google.com/file/d/' + f1 + '/view');
+  assert.strictEqual(sh.data[2][14], 'cột tôi tự ghi 2', 'user column untouched by photo');
+  r = P.post({ action: 'addPhoto', token: tk, id: 'kold2', pid: 'p1', data: JPG }); assert.strictEqual(r.file, f1, 'resend same pid => no duplicate');
+  assert.strictEqual(Object.keys(P.drive.files).length, 1);
+  r = P.post({ action: 'addPhoto', token: tk, id: 'kold2', pid: 'p2', data: JPG }); const f2 = r.file; assert.deepStrictEqual(r.photos, [f1, f2]);
+  assert(/^\d{4}-\d{2}-\d{2} \d{4} Sửa bơm nước \(kold2\)\.jpg$/.test(P.drive.files[f2].name), P.drive.files[f2].name);
+  r = P.post({ action: 'addPhoto', token: tk, id: 'khong-co', pid: 'p3', data: JPG }); assert(!r.ok && r.bad, 'photo for missing task is bad');
+  r = P.post({ action: 'addPhoto', token: tk, id: 'kold2', pid: 'p4', data: 'data:text/html;base64,AAAA' }); assert(!r.ok && r.bad);
+  r = P.post({ action: 'addPhoto', id: 'kold2', pid: 'p5', data: JPG }); assert(r.auth, 'photo needs token');
+  // list trả ảnh; save việc cũ không xoá cột ảnh
+  r = P.post({ action: 'list', token: tk }); const t2 = r.tasks.find(t => t.id === 'kold2'); assert.deepStrictEqual(t2.photos, [f1, f2]);
+  r = P.post({ action: 'save', token: tk, task: { ...t2, t: 'Sửa bơm nước bể ngầm', photos: [] } }); assert(r.ok); assert.deepStrictEqual(r.task.photos, [f1, f2], 'save keeps photo column');
+  assert.strictEqual(sh.data[2][15].split('\n').length, 2); assert.strictEqual(sh.data[2][14], 'cột tôi tự ghi 2');
+  // xem ảnh
+  r = P.post({ action: 'photo', token: tk, files: [f1, 'file_9999abcdefghijklmnopqrstu', 'bad id'] }); assert(r.ok);
+  assert.strictEqual(r.data[f1], JPG); assert.strictEqual(r.data['file_9999abcdefghijklmnopqrstu'], ''); assert(!('bad id' in r.data));
+  // không cho đọc file ngoài thư mục ảnh
+  const other = P.api; const outF = 'file_out1abcdefghijklmnopqrstu'; P.drive.files[outF] = { id: outF, parent: 'elsewhere', bytes: [1], mime: 'image/jpeg' }; P.drive.folders.elsewhere = { id: 'elsewhere', api: { getId: () => 'elsewhere' } };
+  r = P.post({ action: 'photo', token: tk, files: [outF] }); assert.strictEqual(r.data[outF], '', 'file outside folder not served');
+  // xoá ảnh
+  r = P.post({ action: 'delPhoto', token: tk, id: 'kold2', file: f1 }); assert(r.ok); assert.deepStrictEqual(r.photos, [f2]); assert(P.drive.files[f1].trashed);
+  r = P.post({ action: 'delPhoto', token: tk, id: 'kold2', file: outF }); assert(r.ok); assert(!P.drive.files[outF].trashed, 'never trash files outside folder');
+  // xoá việc rồi hoàn tác: dòng mới ghi lại ảnh cũ
+  r = P.post({ action: 'list', token: tk }); const t2b = r.tasks.find(t => t.id === 'kold2');
+  P.post({ action: 'delete', token: tk, id: 'kold2' });
+  r = P.post({ action: 'save', token: tk, task: t2b }); assert.deepStrictEqual(r.task.photos, [f2], 'undo delete restores photos');
+  r = P.post({ action: 'list', token: tk }); assert.deepStrictEqual(r.tasks.find(t => t.id === 'kold2').photos, [f2]);
+  // tối đa 12 ảnh
+  for (let i = 0; i < 11; i++) assert(P.post({ action: 'addPhoto', token: tk, id: 'kold2', pid: 'm' + i, data: JPG }).ok);
+  r = P.post({ action: 'addPhoto', token: tk, id: 'kold2', pid: 'm99', data: JPG }); assert(!r.ok && r.bad && /12/.test(r.error));
+  // link gõ tay trong Sheet vẫn đọc được
+  sh.data[1][15] = 'https://drive.google.com/open?id=abcdefghijklmnopqrstuvwxyz1\nabcdefghijklmnopqrstuvwxyz2';
+  r = P.post({ action: 'list', token: tk }); assert.deepStrictEqual(r.tasks.find(t => t.id === 'kold1').photos, ['abcdefghijklmnopqrstuvwxyz1', 'abcdefghijklmnopqrstuvwxyz2']);
+
+  // --- lưu trữ cuối năm
+  const nowY = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric' }).format(new Date()));
+  r = P.post({ action: 'archive', token: tk, year: nowY + 1 }); assert(!r.ok && r.bad, 'future year refused');
+  r = P.post({ action: 'archive', token: tk, year: 2025 }); assert(r.ok, JSON.stringify(r));
+  console.log('archive 2025:', JSON.stringify(r));
+  assert.strictEqual(r.moved, 2); assert.deepStrictEqual(r.years, { 2024: 1, 2025: 1 }); assert.deepStrictEqual(r.archives, [2024, 2025]);
+  const a25 = P.sheets.LuuTru_2025.data;
+  assert.deepStrictEqual(a25[0], sh.data[0], 'archive header = Viec header (all columns)');
+  assert.strictEqual(a25[1][0], 'kold1'); assert.strictEqual(a25[1][14], 'cột tôi tự ghi 1', 'user column kept in archive'); assert(/abcdefghijklmnopqrstuvwxyz1/.test(a25[1][15]), 'photo links kept');
+  assert.strictEqual(P.sheets.LuuTru_2024.data[1][0], 'kold4', 'done date falls back to Sửa lần cuối');
+  r = P.post({ action: 'list', token: tk }); assert.deepStrictEqual(r.tasks.map(t => t.id).sort(), ['kold2', 'kold3']); assert.deepStrictEqual(r.archives, [2024, 2025]);
+  r = P.post({ action: 'listArchive', token: tk, year: 2025 }); assert(r.ok); assert.strictEqual(r.tasks.length, 1); assert.strictEqual(r.tasks[0].st, 'xong'); assert.strictEqual(r.tasks[0].done, '2025-12-19'); assert.strictEqual(r.tasks[0].photos.length, 2);
+  r = P.post({ action: 'listArchive', token: tk, year: 1999 }); assert(r.ok); assert.deepStrictEqual(r.tasks, []);
+  r = P.post({ action: 'listArchive', token: tk, year: 'x' }); assert(!r.ok && r.bad);
+  // lưu trữ lần nữa: ghi nối tiếp, không trùng
+  sh.data.push(['kold5', 'Việc xong cuối năm 2025 sửa muộn', '', '', '', '', 'Thường', 'Xong', '', '', '2025-12-30 09:00', '2025-12-31', '', '2026-01-02 10:00', '', '']);
+  r = P.api.luuTruNamCu(); assert.strictEqual(r.moved, nowY - 1 >= 2025 ? 1 : 0);
+  if (nowY - 1 >= 2025) { assert.strictEqual(P.sheets.LuuTru_2025.getLastRow(), 3); }
+  r = P.post({ action: 'archive', token: tk, year: 2026 }); assert.strictEqual(r.moved, 1); assert.strictEqual(P.sheets.LuuTru_2026.data[1][0], 'kold3');
+  r = P.post({ action: 'list', token: tk }); assert.deepStrictEqual(r.tasks.map(t => t.id), ['kold2'], 'unfinished task stays');
+  assert.strictEqual(sh.data[1][0], 'kold2'); assert.strictEqual(sh.getLastRow(), 2);
+  // xoá nhiều dòng liền nhau + rời nhau
+  const Q = makeEnv(); r = Q.post({ action: 'setPin', pin: '222222' }); const tq = r.token;
+  const mk = (id, st, done) => Q.post({ action: 'save', token: tq, task: { id, t: 'Việc ' + id, st, done, created: '2025-01-01T08:00' } });
+  ['a1', 'a2', 'a3'].forEach(i => mk(i, 'xong', '2025-02-01')); mk('b1', 'moi'); mk('a4', 'xong', '2025-03-01'); mk('b2', 'lam'); mk('a5', 'xong', '2025-04-01');
+  r = Q.post({ action: 'archive', token: tq, year: 2025 }); assert.strictEqual(r.moved, 5);
+  assert.deepStrictEqual(Q.sheet().data.slice(1).map(x => x[0]), ['b1', 'b2']);
+  assert.deepStrictEqual(Q.sheets.LuuTru_2025.data.slice(1).map(x => x[0]), ['a1', 'a2', 'a3', 'a4', 'a5']);
+}
 console.log('ALL GAS TESTS PASSED');

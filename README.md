@@ -5,6 +5,9 @@ Sổ ghi việc phát sinh hằng ngày cho người quản lý cơ điện. Ch�
 - Gõ một câu như khi ghi sổ, ví dụ “Thay đèn kho thành phẩm mai gấp, quản đốc giao”. App tự nhận ra hạn, mức gấp, người giao, khu vực và loại việc.
 - Màn hình đầu cho thấy việc nên làm trước, việc trễ hạn và việc đang chờ người khác.
 - Báo cáo tuần và tháng có biểu đồ, có đoạn tóm tắt tự viết, và có thể sao chép thành chữ để dán vào Zalo, WeChat hoặc Word.
+- Chụp ảnh hiện trường cho mỗi việc. Ảnh được thu nhỏ trên máy, lưu vào thư mục Google Drive **Sổ việc – Ảnh**, cột **Ảnh** trong Sheet giữ link.
+- Mở được app khi không có mạng. Việc và ảnh ghi lúc mất mạng được giữ trên máy, có mạng tự gửi.
+- Cuối năm chuyển việc đã xong sang trang **LuuTru_<năm>** để app luôn nhẹ. Báo cáo năm cũ vẫn xem được.
 - Dữ liệu nằm trong Google Sheet “Sổ việc” của bạn, trang **Viec**. Mở app phải nhập PIN 6 số.
 
 ## Cách chạy
@@ -13,7 +16,8 @@ Sổ ghi việc phát sinh hằng ngày cho người quản lý cơ điện. Ch�
 |---|---|
 | Giao diện | GitHub Pages: `https://luongquangdao8386-ops.github.io/SoViec/` |
 | Máy chủ | Apps Script gắn với Google Sheet “Sổ việc” (file `apps-script/Code.gs`) |
-| Dữ liệu | Google Sheet “Sổ việc”, trang `Viec` |
+| Dữ liệu | Google Sheet “Sổ việc”, trang `Viec` (việc đã lưu trữ: `LuuTru_<năm>`) |
+| Ảnh | Google Drive, thư mục `Sổ việc – Ảnh` |
 
 Mỗi thay đổi được lưu ngay trên máy rồi gửi lên Sheet. Nếu đang mất mạng, app giữ lại và tự gửi khi có mạng.
 
@@ -32,6 +36,33 @@ Mỗi thay đổi được lưu ngay trên máy rồi gửi lên Sheet. Nếu đ
 
 Khi sửa `Code.gs` về sau: **Triển khai → Quản lý bài triển khai** (Manage deployments) → biểu tượng bút chì → Phiên bản: **Phiên bản mới** (New version) → **Triển khai**. Làm như vậy thì link `/exec` giữ nguyên.
 
+## Cập nhật lên Phiên 2
+
+1. Mở Google Sheet “Sổ việc” → **Tiện ích mở rộng → Apps Script** (Extensions → Apps Script).
+2. Trong `Code.gs`: bấm vào trong code, **Ctrl+A** (máy Mac: **⌘+A**) rồi xoá. Dán toàn bộ file [`apps-script/Code.gs`](apps-script/Code.gs) mới vào. Bấm **Lưu** (biểu tượng đĩa mềm).
+3. Ở thanh trên cùng, chọn hàm **setup** → bấm **Chạy** (Run). Google hỏi quyền mới (**Google Drive**, để lưu ảnh): **Xem xét quyền** (Review permissions) → chọn tài khoản → **Nâng cao** (Advanced) → **Đi tới Sổ việc** (Go to …) → **Cho phép** (Allow).
+   Hàm này chỉ thêm cột **Ảnh** vào sau cột cuối cùng của trang `Viec` và tạo thư mục Drive **Sổ việc – Ảnh**. Dữ liệu và thứ tự các cột cũ giữ nguyên.
+4. **Triển khai → Quản lý bài triển khai** (Deploy → Manage deployments) → chọn bài triển khai đang dùng → biểu tượng **bút chì** (Edit) → ô Phiên bản (Version) chọn **Phiên bản mới** (New version) → **Triển khai** (Deploy). Link `/exec` giữ nguyên, không cần dán lại trên iPhone.
+5. Trên iPhone: đóng hẳn app Sổ việc (vuốt lên trong màn hình đa nhiệm) rồi mở lại. Trong **Cài đặt** thấy “Sổ việc 2.0” là xong.
+
+Nếu iPhone mở app trước khi làm bước 3–4: ảnh vẫn được giữ trên máy, dòng đồng bộ báo “Không rõ yêu cầu: addPhoto”. Làm xong bước 3–4 thì ảnh tự gửi lên.
+
+## Ảnh hiện trường
+
+- Mở một việc → **Chụp ảnh** (chọn chụp mới hoặc lấy trong Thư viện). Lúc ghi việc mới cũng thêm ảnh được. Mỗi việc tối đa 12 ảnh.
+- Chạm vào ảnh để xem to, vuốt sang để xem ảnh khác. **Xoá ảnh** (bấm 2 lần) chuyển file vào Thùng rác của Drive (khôi phục được trong 30 ngày).
+- Xoá cả việc thì ảnh vẫn nằm trong thư mục Drive (tên file có nội dung và mã việc).
+- Ảnh chỉ mở được trong app sau khi nhập PIN (không chia sẻ công khai). Mở link trong Sheet thì cần đăng nhập Google của bạn.
+
+## Mở khi không có mạng
+
+Sau lần mở đầu tiên có mạng, app lưu sẵn giao diện trên máy. Mất mạng vẫn mở được, xem và ghi việc, chụp ảnh. Có mạng lại thì tự gửi. Ảnh của việc cũ chỉ xem được khi mất mạng nếu đã từng mở trên máy đó.
+
+## Lưu trữ cuối năm
+
+**Cài đặt → Lưu trữ cuối năm** (từ tháng 12, hoặc bấm gợi ý hiện ở màn hình đầu từ ngày 1/1): bấm 2 lần để chuyển việc đã xong sang trang `LuuTru_<năm xong>`. Việc chưa xong giữ nguyên trong `Viec`. Chuyển cả mọi cột (kể cả cột Ảnh và cột bạn tự thêm). Báo cáo các kỳ cũ app tự đọc lại từ trang lưu trữ.
+Muốn đưa một việc về lại: cắt dòng đó trong `LuuTru_<năm>` và dán vào cuối trang `Viec`. Trong trình sửa Apps Script cũng có hàm **luuTruNamCu** để chuyển việc xong của các năm trước.
+
 ## Quên PIN
 
 Mở Apps Script, chọn hàm **resetPin** rồi bấm **Chạy**. Lần mở app sau sẽ được tạo PIN mới. Việc đã ghi vẫn giữ nguyên.
@@ -41,5 +72,7 @@ Mở Apps Script, chọn hàm **resetPin** rồi bấm **Chạy**. Lần mở ap
 - `index.html`, `app.css`, `app.js`: giao diện.
 - `config.js`: link Apps Script. Để trống thì app hỏi link lần đầu.
 - `manifest.webmanifest`, `icons/`: biểu tượng khi thêm vào màn hình chính.
-- `apps-script/Code.gs`: phần chạy trên Google (PIN, đọc và ghi Sheet).
+- `sw.js`: giữ giao diện trên máy để mở khi không có mạng.
+- `apps-script/Code.gs`: phần chạy trên Google (PIN, đọc và ghi Sheet, ảnh trên Drive, lưu trữ năm).
+- `tests/`: chạy thử không cần Google (`node tests/gas-unit.js`, `node tests/e2e.js`).
 - `KE-HOACH.md`: các quyết định và kế hoạch các phiên.
