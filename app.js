@@ -6,10 +6,11 @@
  *          xuất báo cáo ra Excel (.xlsx tạo ngay trên máy).
  * Phiên 4: sửa câu nhận sai theo góp ý dùng thật (bộ phận trước chữ báo/giao là người giao, “tủ DB-03” là khu vực,
  *          “phòng QA” không có chữ giao/báo là nơi làm việc), người giao / khu vực hay gặp có sẵn nút chọn nhanh.
+ *          4.1: hỏi lại trước khi đánh dấu xong / chuyển về chưa làm; sửa ngày xong của việc đã xong.
  */
 (() => {
 'use strict';
-const VER = '4.0';
+const VER = '4.1';
 const LS = { api: 'soviec.api', tok: 'soviec.token', cache: 'soviec.cache', out: 'soviec.outbox', sync: 'soviec.lastSync', arch: 'soviec.arch', pc: 'soviec.photoCache', kw: 'soviec.words' };
 
 /* ---------- tiện ích ---------- */
@@ -870,6 +871,28 @@ function toggle(id, el) {
   setTimeout(() => { render(); toast('Đã xong: ' + t.t, undo); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 280);
 }
 
+// Phiên 4: bấm vòng tròn (hoặc nút Đã xong) thì hỏi lại trước, tránh chạm nhầm
+const cf = { id: '', el: null, at: 0 };
+function askDone(id, el) {
+  const t = tasks.find(x => x.id === id); if (!t) return;
+  const x = t.st === 'xong';
+  Object.assign(cf, { id, el, at: Date.now() });
+  $('#cf-h').textContent = x ? 'Chuyển việc này về chưa làm?' : 'Xác nhận đã xong việc này?';
+  $('#cf-t').textContent = t.t;
+  $('#cf-ok').textContent = x ? 'Chuyển về chưa làm' : 'Đã xong';
+  $('#toast').hidden = true; $('#cf').hidden = false; lockScroll(true);
+}
+function closeCf() { $('#cf').hidden = true; cf.id = ''; cf.el = null; lockScroll(false); }
+$('#cf').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) { if (e.target.id === 'cf') closeCf(); return; }
+  if (b.id === 'cf-no') return closeCf();
+  if (b.id === 'cf-ok') {
+    if (Date.now() - cf.at < 400) return;   // chạm 2 lần liền tay thì lần sau không tính là đồng ý
+    const { id, el } = cf; closeCf(); toggle(id, el);
+  }
+});
+
 /* ---------- ảnh hiện trường ---------- */
 // Thu nhỏ trên máy (cạnh dài 900px, JPEG 0.72) rồi mới lưu và gửi: ảnh iPhone 3–4 MB còn khoảng 100 KB.
 function shrink(file) {
@@ -1017,7 +1040,7 @@ const favs = f => { const r = recent(f); for (const v of FAV[f] || []) if (!r.so
 const chip = (g, k, l) => `<button type="button" class="chip" data-g="${g}" data-k="${k}" aria-pressed="false">${l}</button>`;
 const notesHtml = () => ed.notes.map(n => `<li>${esc(n.x)}${n.at ? '<small>' + esc(at2(n.at)) + '</small>' : ''}</li>`).join('');
 const DEF = { due: () => add(TODAY, 3), pri: () => 'thuong', by: () => '', area: () => '' };
-function lockScroll(on) { document.body.classList.toggle('lock', on || !$('#ov').hidden || !$('#ov2').hidden || !$('#gate').hidden || !$('#pv').hidden); }
+function lockScroll(on) { document.body.classList.toggle('lock', on || !$('#ov').hidden || !$('#ov2').hidden || !$('#cf').hidden || !$('#gate').hidden || !$('#pv').hidden); }
 function openSheet(id) {
   const t = id && tasks.find(x => x.id === id);
   if (id && !t) return;
@@ -1044,8 +1067,10 @@ function drawSheet() {
  <button type="button" class="btn wide big" id="sh-ok2">Lưu việc</button>
  <button type="button" class="lnk" id="more" aria-expanded="${!!e._open}">Sửa chi tiết ${ic('down')}</button>` : '<p class="hint warn" id="f-err" hidden></p>'}
  <div id="det"${nw && !e._open ? ' hidden' : ''}>
-  ${nw ? '' : `<span class="lb">Trạng thái</span><div class="chips">${Object.entries(ST).map(([k, l]) => chip('st', k, l)).join('')}</div>
-  <div class="chips mt8" id="w-row">${Object.entries(WAIT).map(([k, l]) => chip('wait', k, l)).join('')}</div>`}
+  ${nw ? '' : `<div id="dn"></div>
+  <span class="lb">Trạng thái</span><div class="chips">${Object.entries(ST).map(([k, l]) => chip('st', k, l)).join('')}</div>
+  <div class="chips mt8" id="w-row">${Object.entries(WAIT).map(([k, l]) => chip('wait', k, l)).join('')}</div>
+  <div id="dn-row"><label class="lb" for="f-done">Ngày xong</label><input type="date" id="f-done" max="${TODAY}" value="${esc(e.done)}"></div>`}
   <label class="lb" for="f-due">Hạn</label>
   <div class="chips">${DUE.map(([k, l]) => chip('due', k, l)).join('')}</div>
   <input type="date" id="f-due" class="mt8" value="${esc(e.due)}">
@@ -1088,6 +1113,8 @@ function syncSheet() {
     c.setAttribute('aria-pressed', String(g === 'due' ? dueKey(ed.due) === k : g === 'cat' ? ck === k : ed[g] === k));
   });
   const w = $('#w-row'); if (w) w.hidden = ed.st !== 'cho';
+  const dr = $('#dn-row'); if (dr) { dr.hidden = ed.st !== 'xong'; const i = $('#f-done'); if (document.activeElement !== i) i.value = ed.done || ''; }
+  const dn = $('#dn'); if (dn) dn.innerHTML = ed.st === 'xong' ? `<div class="dbar">${ic('check')}<span>Đã xong ${esc(dayLabel(ed.done || TODAY))}</span><button type="button" class="btn sm" id="reopen">Chuyển về chưa làm</button></div>` : '';
   $('#f-due').value = ed.due || '';
   for (const f of ['by', 'area']) { const i = $('#f-' + f); if (i && document.activeElement !== i) i.value = ed[f]; }
   renderSum();
@@ -1105,7 +1132,7 @@ function setSt(k) {
   ed.st = k;
 }
 function man(f) { if (ed._man) ed._man[f] = true; if (ed._auto) ed._auto[f] = false; }
-function commit() {
+function commit(msg) {
   const t = (ed.t || '').trim();
   if (!t) { const f = $('#f-t'); f.classList.add('err'); f.focus(); const m = $('#f-err'); m.hidden = false; m.textContent = 'Ghi nội dung việc trước đã.'; m.className = 'hint warn'; return; }
   const isNew = !!ed._new, o = clean({ ...ed, t, by: ed.by.trim(), area: ed.area.trim() });
@@ -1116,7 +1143,7 @@ function commit() {
   if (isNew) { for (const p of ed._pp) queue({ op: 'photo', id: p, tid: o.id }); ed._pp = []; saveLocal(); }
   closeSheet();
   if (isNew && tab === 'viec' && flt !== 'all') flt = 'all';
-  render(); toast(isNew ? 'Đã ghi việc.' : 'Đã lưu thay đổi.');
+  render(); toast(isNew ? 'Đã ghi việc.' : msg || 'Đã lưu thay đổi.');
 }
 
 const ov = $('#ov');
@@ -1125,6 +1152,7 @@ ov.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !ed) return;
   if (b.id === 'sh-x') return closeSheet();
   if (b.id === 'sh-ok' || b.id === 'sh-ok2') return commit();
+  if (b.id === 'reopen') { setSt('moi'); return commit('Đã chuyển về chưa làm.'); }
   if (b.id === 'ph-add') return $('#f-photo').click();
   if (b.dataset.ph) return openViewer(b.dataset.ph);
   if (b.id === 'more' || b.dataset.more) {
@@ -1162,6 +1190,7 @@ ov.addEventListener('input', e => {
   else if (id === 'f-by') { ed.by = e.target.value; man('by'); renderSum(); }
   else if (id === 'f-area') { ed.area = e.target.value; man('area'); syncSheet(); }
   else if (id === 'f-due') { ed.due = e.target.value; man('due'); syncSheet(); }
+  else if (id === 'f-done') { let v = e.target.value; if (v > TODAY) v = e.target.value = TODAY; if (v) { ed.done = v; syncSheet(); } }
 });
 ov.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'f-n') { e.preventDefault(); $('#n-add').click(); }
@@ -1405,7 +1434,7 @@ $('#gate').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.
 
 /* ---------- sự kiện chung ---------- */
 document.addEventListener('click', async e => {
-  if (ov.contains(e.target) || ov2.contains(e.target) || $('#gate').contains(e.target) || $('#pv').contains(e.target)) return;
+  if (ov.contains(e.target) || ov2.contains(e.target) || $('#cf').contains(e.target) || $('#gate').contains(e.target) || $('#pv').contains(e.target)) return;
   const b = e.target.closest('button,[data-act]'); if (!b) return;
   if (b.id === 'fab') return openSheet();
   if (b.id === 'gbtn') return openSet();
@@ -1426,7 +1455,7 @@ document.addEventListener('click', async e => {
     return;
   }
   const r = b.closest('[data-id]'); if (!r) return;
-  if (b.dataset.act === 'chk') return toggle(r.dataset.id, r);
+  if (b.dataset.act === 'chk') return askDone(r.dataset.id, r);
   if (b.dataset.act === 'open') return openSheet(r.dataset.id);
 });
 document.addEventListener('keydown', e => {
@@ -1439,7 +1468,7 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeViewer(); else if (e.key === 'ArrowLeft') stepPv(-1); else if (e.key === 'ArrowRight') stepPv(1);
     return;
   }
-  if (e.key === 'Escape') { if (ed) return closeSheet(); if (!ov2.hidden) return closeSet(); }
+  if (e.key === 'Escape') { if (!$('#cf').hidden) return closeCf(); if (ed) return closeSheet(); if (!ov2.hidden) return closeSet(); }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-act=open]') && e.target.tagName !== 'BUTTON') {
     e.preventDefault(); const r = e.target.closest('[data-id]'); if (r) openSheet(r.dataset.id);
   }

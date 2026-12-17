@@ -73,6 +73,9 @@ Trang `TuKhoa` (Phiên 3): 3 cột **Từ khoá · Áp vào · Ghi thành**. “
   - Hiện sẵn thành nút chọn nhanh ở Người giao / Khu vực khi ghi việc và trong Từ khoá riêng (`favs()`).
 - Người giao dạng “Phòng …” (trong danh sách sẵn hoặc đã ghi trước đây) chỉ được lấy khi có chữ giao/báo/nhờ… đi kèm; không có thì là khu vực (“Thay ổ cắm phòng QA” → Khu vực Phòng QA). Bản 3.0 lấy luôn làm người giao và bỏ khu vực.
 - Báo cáo, Xuất Excel, Từ khoá riêng: giữ nguyên (mẫu góp ý để trống). Không có lỗi khác được báo.
+- **Bản 4.1** (góp ý thêm cùng ngày: hay chạm nhầm vào ô tròn):
+  - Bấm ô tròn (hoặc nút “Đã xong” ở ô “Nên làm trước”) thì hiện hộp hỏi lại “Xác nhận đã xong việc này?” (`#cf`, `askDone`). Việc đã xong thì hỏi “Chuyển việc này về chưa làm?”. Chạm ra ngoài hoặc “Chưa” thì không đổi gì. Bấm “Đã xong” trong vòng 0,4 giây sau khi hộp hiện không được tính (chạm 2 lần liền tay).
+  - Chi tiết việc đã xong: dải “Đã xong …” có nút **Chuyển về chưa làm** (lưu luôn, trạng thái Mới, xoá ngày xong), ô **Ngày xong** sửa được (không quá hôm nay). Nội dung và các mục khác sửa rồi bấm Lưu như việc chưa xong.
 
 ### Phiên sau (khi có góp ý thật)
 - Câu bị nhận sai: thêm vào bộ câu mẫu ở bước 20 của `tests/e2e.js` (câu → kết quả đúng), rồi sửa `RULES` / `dueOf` / `giverOf` / `areaGuess` trong `app.js`. Lỗi riêng của một người hay một nơi thì hướng dẫn người dùng thêm **Từ khoá riêng** thay vì sửa code.
@@ -119,7 +122,7 @@ Trang `TuKhoa` (Phiên 3): 3 cột **Từ khoá · Áp vào · Ghi thành**. “
 - `node tests/gas-unit.js`: kiểm tra `Code.gs` trên Sheet giả lập.
 - `node tests/e2e.js`: chạy cả app trên khung iPhone 13 (Playwright), nối với `Code.gs` giả lập (có Drive giả lập); ảnh chụp ở `tests/shots/`. Có bước tắt hẳn mạng rồi tải lại trang để thử `sw.js`.
   Phiên 3 thêm: bộ câu mẫu (bước 20), từ khoá riêng (21), xuất Excel rồi đọc lại bằng `openpyxl` của Python (22), app 3.0 chạy với `Code.gs` Phiên 2 lấy từ git (23).
-  Phiên 4 thêm: câu góp ý và người giao / khu vực hay gặp vào bộ câu mẫu (bước 20, mã `r…`, `s…`), nút chọn nhanh hay gặp rồi ghi lên Sheet (24, ảnh `24-nut-hay-gap.png`).
+  Phiên 4 thêm: hộp xác nhận đã xong, sửa ngày xong, chuyển về chưa làm (bước 4, ảnh `04a-xac-nhan-xong.png`, `04b-viec-da-xong.png`); câu góp ý và người giao / khu vực hay gặp vào bộ câu mẫu (bước 20, mã `r…`, `s…`), nút chọn nhanh hay gặp rồi ghi lên Sheet (24, ảnh `24-nut-hay-gap.png`).
 
 **Ghi chú gốc cho Phiên 2 (đã làm):**
 - Ảnh: thu nhỏ trên máy (cạnh dài 900px, JPEG 0.72, hàm dưới đây lấy từ bản thử) → gửi base64 lên Apps Script → lưu vào thư mục Drive “Sổ việc – Ảnh” → thêm cột “Ảnh” ở cuối Sheet giữ link.

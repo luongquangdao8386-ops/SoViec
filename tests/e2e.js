@@ -19,6 +19,7 @@ const srv = http.createServer((q, s) => {
 });
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const add1 = (d, n) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
 const YEAR = +today.slice(0, 4);
 
@@ -118,7 +119,20 @@ const YEAR = +today.slice(0, 4);
   // 4. đánh dấu xong + hoàn tác
   const idOf = async txt => page.$eval(`.card:has-text("${txt}")`, el => el.dataset.id);
   const idDo = await idOf('Đo cách điện');
-  await page.click(`.card[data-id="${idDo}"] .chk`);
+  // (Phiên 4) bấm vòng tròn thì hỏi lại; chạm ra ngoài hoặc “Chưa” thì không đổi gì
+  const tick = async (id, ok) => {
+    await page.click(`.card[data-id="${id}"] .chk`); await page.waitForSelector('#cf', { state: 'visible' });
+    await sleep(450); await page.click(ok ? '#cf-ok' : '#cf-no'); await page.waitForSelector('#cf', { state: 'hidden' });
+  };
+  await page.click(`.card[data-id="${idDo}"] .chk`); await page.waitForSelector('#cf', { state: 'visible' });
+  assert(/Xác nhận đã xong/.test(await page.textContent('#cf-h')) && /Đo cách điện/.test(await page.textContent('#cf-t')));
+  await page.click('#cf-ok');                                        // chạm liền tay (dưới 0,4 giây): chưa tính
+  assert(await page.isVisible('#cf'), 'chạm 2 lần liền không tự xác nhận');
+  await shot('04a-xac-nhan-xong');
+  await page.mouse.click(195, 80); await page.waitForSelector('#cf', { state: 'hidden' });
+  await tick(idDo, false); await sleep(600);
+  assert.strictEqual(rows().find(r => r[0] === idDo)[7], 'Mới', 'chưa xác nhận thì chưa xong');
+  await tick(idDo, true);
   await page.waitForSelector('#toast:has-text("Đã xong")');
   await sleep(900);
   assert.strictEqual(rows().find(r => r[0] === idDo)[7], 'Xong');
@@ -126,7 +140,28 @@ const YEAR = +today.slice(0, 4);
   await page.click('#toast button');
   await sleep(900);
   assert.strictEqual(rows().find(r => r[0] === idDo)[7], 'Mới');
-  await page.click(`.card[data-id="${idDo}"] .chk`); await sleep(900);
+  await tick(idDo, true); await sleep(900);
+  // (Phiên 4) việc đã xong: mở chi tiết, sửa nội dung và ngày xong, rồi chuyển về chưa làm
+  await page.click('[data-f=xong]');
+  await page.click(`.card[data-id="${idDo}"] .bd`);
+  await page.waitForSelector('#dn .dbar'); assert(!(await page.isHidden('#dn-row')), 'có ô Ngày xong');
+  await page.fill('#f-t', 'Đo cách điện động cơ bơm số 2');
+  await page.fill('#f-done', add1(today, -1));
+  await shot('04b-viec-da-xong');
+  await page.click('#sh-ok'); await page.waitForSelector('#ov', { state: 'hidden' }); await sleep(900);
+  let rDo = rows().find(r => r[0] === idDo);
+  assert.deepStrictEqual([rDo[1], rDo[7], rDo[11]], ['Đo cách điện động cơ bơm số 2', 'Xong', add1(today, -1)]);
+  await page.click(`.card[data-id="${idDo}"] .bd`); await page.click('#reopen');
+  await page.waitForSelector('#toast:has-text("Đã chuyển về chưa làm")'); await sleep(900);
+  rDo = rows().find(r => r[0] === idDo); assert.deepStrictEqual([rDo[7], rDo[11]], ['Mới', '']);
+  // việc đã xong: bấm vòng tròn → hỏi “chuyển về chưa làm?”
+  await page.click('[data-f=all]'); await tick(idDo, true); await sleep(700);
+  await page.click('[data-f=xong]');
+  await page.click(`.card[data-id="${idDo}"] .chk`); await page.waitForSelector('#cf', { state: 'visible' });
+  assert(/chưa làm/.test(await page.textContent('#cf-h'))); await sleep(450); await page.click('#cf-ok'); await sleep(900);
+  assert.strictEqual(rows().find(r => r[0] === idDo)[7], 'Mới');
+  await page.click('[data-f=all]');
+  await tick(idDo, true); await sleep(900);
 
   // 5. chi tiết: chuyển Chờ nhà thầu, thêm ghi chú
   const idBg = await idOf('báo giá');
