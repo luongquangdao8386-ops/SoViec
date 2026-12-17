@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sổ việc</title>
+<meta name="description" content="Sổ ghi việc phát sinh hằng ngày cho người quản lý cơ điện, có báo cáo tuần và tháng.">
+<meta name="theme-color" content="#262b33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sổ việc">
+<meta name="format-detection" content="telephone=no">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="app.css?v=1.0">
+</head>
+<body class="lock">
+
+<div class="gate" id="gate">
+ <div class="gbox" id="gbox">
+  <div class="glogo"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></div>
+  <h2>Sổ việc</h2><p class="gp">Đang mở…</p>
+  <noscript><p class="gp">Cần bật JavaScript để dùng Sổ việc.</p></noscript>
+ </div>
+</div>
+
+<div id="app" aria-hidden="true">
+<header class="hd">
+ <div class="wrap">
+  <div class="hrow">
+   <div><p class="greet" id="greet"></p><h1 id="h1">Sổ việc</h1></div>
+   <div class="hbtn">
+    <button type="button" class="ib" id="sbtn" aria-label="Tìm việc"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4"/></svg></button>
+    <button type="button" class="ib" id="gbtn" aria-label="Cài đặt và đồng bộ"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+   </div>
+  </div>
+  <input id="q" type="search" placeholder="Tìm việc, người giao, khu vực…" aria-label="Tìm việc" autocomplete="off" hidden>
+  <div id="heroSlot"></div>
+ </div>
+</header>
+
+<main class="wrap">
+ <section id="v-viec">
+  <div id="top"></div>
+  <div id="list"></div>
+  <p class="sync" id="sync" role="status"></p>
+ </section>
+
+ <section id="v-bc" hidden>
+  <div class="seg" role="group" aria-label="Kỳ báo cáo">
+   <button type="button" data-mode="week" aria-pressed="true">Tuần</button>
+   <button type="button" data-mode="month" aria-pressed="false">Tháng</button>
+  </div>
+  <div class="pnav">
+   <button type="button" class="icon" data-nav="-1" aria-label="Kỳ trước"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+   <h2 id="rp-l"></h2>
+   <button type="button" class="icon" data-nav="1" id="rp-next" aria-label="Kỳ sau"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+  </div>
+  <div id="rp"></div>
+  <button type="button" class="btn wide big" id="copy">Sao chép báo cáo</button>
+  <p class="hint">Dán vào Zalo, WeChat hoặc Word để gửi đi.</p>
+  <textarea id="copytxt" rows="12" hidden aria-label="Báo cáo dạng chữ"></textarea>
+ </section>
+</main>
+
+<nav class="tabs" aria-label="Chuyển màn hình">
+ <div>
+  <button type="button" class="tab" data-tab="viec" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>Việc</button>
+  <button type="button" id="fab" aria-label="Ghi việc mới"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button type="button" class="tab" data-tab="bc"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8M12 20V5M19 20v-5"/></svg>Báo cáo</button>
+ </div>
+</nav>
+</div>
+
+<div class="ov" id="ov" hidden>
+ <div class="sh" role="dialog" aria-modal="true" aria-labelledby="sh-h">
+  <div class="sh-top">
+   <button type="button" class="btn link" id="sh-x">Huỷ</button>
+   <b id="sh-h">Ghi việc mới</b>
+   <button type="button" class="btn sm" id="sh-ok">Lưu</button>
+  </div>
+  <div class="sh-body" id="sh-b"></div>
+ </div>
+</div>
+
+<div class="ov" id="ov2" hidden>
+ <div class="sh" role="dialog" aria-modal="true" aria-labelledby="st-h">
+  <div class="sh-top">
+   <span></span>
+   <b id="st-h">Cài đặt</b>
+   <button type="button" class="btn sm" id="st-x">Xong</button>
+  </div>
+  <div class="sh-body" id="st-b"></div>
+ </div>
+</div>
+
+<div id="toast" role="status" hidden></div>
+
+<script src="config.js?v=1.0"></script>
+<script src="app.js?v=1.0"></script>
+</body>
+</html>
