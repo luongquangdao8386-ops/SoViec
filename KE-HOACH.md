@@ -56,6 +56,10 @@ Trang `LuuTru_<năm>`: cùng tiêu đề và thứ tự cột như `Viec`, chứ
 
 **Người dùng:** trả lời bằng tiếng Việt, gọi là “bạn”. Hướng dẫn thao tác Google/GitHub từng bước, ghi kèm tên menu tiếng Anh trong ngoặc. Chạy thử trên khung iPhone trước khi đẩy lên `main`.
 
+**Mỗi phiên có sửa `Code.gs` (người dùng dặn 17/12/2026, giống các app khác):** trong tin nhắn cuối phiên, gửi **link raw** của `Code.gs` để người dùng mở rồi chép hết (Ctrl+A, Ctrl+C) dán vào Apps Script:
+`https://raw.githubusercontent.com/luongquangdao8386-ops/SoViec/main/apps-script/Code.gs`
+(nếu chưa đẩy lên `main` thì thay `main` bằng tên nhánh đang làm). Mở thử link trước khi gửi để chắc là bản mới. Sau đó là các bước **Quản lý bài triển khai → bút chì → Phiên bản mới**.
+
 **Gọi Apps Script:** `fetch` POST tới link `/exec`, `Content-Type: text/plain`, thân là JSON `{action, token, ...}`.
 - Không cần token: `status` (trả `hasPin`), `setPin`, `login` (trả `token`).
 - Cần token: `list` (trả thêm `archives`: các năm đã có trang lưu trữ), `save` (`task`), `delete` (`id`), `changePin` (`old`, `pin`), `logout`.

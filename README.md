@@ -24,7 +24,7 @@ Mỗi thay đổi được lưu ngay trên máy rồi gửi lên Sheet. Nếu đ
 ## Cài đặt lần đầu
 
 1. Mở Google Sheet “Sổ việc” → **Tiện ích mở rộng → Apps Script** (Extensions → Apps Script).
-2. Xoá hết nội dung trong `Code.gs`, dán toàn bộ file [`apps-script/Code.gs`](apps-script/Code.gs) vào, rồi bấm **Lưu**.
+2. Xoá hết nội dung trong `Code.gs`, dán toàn bộ code từ link <https://raw.githubusercontent.com/luongquangdao8386-ops/SoViec/main/apps-script/Code.gs> (mở link → Ctrl+A, Ctrl+C), rồi bấm **Lưu**.
 3. Ở thanh trên cùng, chọn hàm **setup** → bấm **Chạy** → cấp quyền. Nếu Google báo “ứng dụng chưa được xác minh”, bấm **Nâng cao → Đi tới Sổ việc → Cho phép**.
 4. Bấm nút **Triển khai → Bài triển khai mới** (Deploy → New deployment), chọn loại **Ứng dụng web** (Web app):
    - Thực thi với tư cách (Execute as): **Tôi** (Me)
@@ -39,7 +39,7 @@ Khi sửa `Code.gs` về sau: **Triển khai → Quản lý bài triển khai** 
 ## Cập nhật lên Phiên 2
 
 1. Mở Google Sheet “Sổ việc” → **Tiện ích mở rộng → Apps Script** (Extensions → Apps Script).
-2. Trong `Code.gs`: bấm vào trong code, **Ctrl+A** (máy Mac: **⌘+A**) rồi xoá. Dán toàn bộ file [`apps-script/Code.gs`](apps-script/Code.gs) mới vào. Bấm **Lưu** (biểu tượng đĩa mềm).
+2. Mở link code mới: <https://raw.githubusercontent.com/luongquangdao8386-ops/SoViec/main/apps-script/Code.gs> → **Ctrl+A** rồi **Ctrl+C** (máy Mac: **⌘+A**, **⌘+C**) để chép hết. Quay lại Apps Script, bấm vào trong `Code.gs`, **Ctrl+A** rồi **Ctrl+V** để thay toàn bộ. Bấm **Lưu** (biểu tượng đĩa mềm).
 3. Ở thanh trên cùng, chọn hàm **setup** → bấm **Chạy** (Run). Google hỏi quyền mới (**Google Drive**, để lưu ảnh): **Xem xét quyền** (Review permissions) → chọn tài khoản → **Nâng cao** (Advanced) → **Đi tới Sổ việc** (Go to …) → **Cho phép** (Allow).
    Hàm này chỉ thêm cột **Ảnh** vào sau cột cuối cùng của trang `Viec` và tạo thư mục Drive **Sổ việc – Ảnh**. Dữ liệu và thứ tự các cột cũ giữ nguyên.
 4. **Triển khai → Quản lý bài triển khai** (Deploy → Manage deployments) → chọn bài triển khai đang dùng → biểu tượng **bút chì** (Edit) → ô Phiên bản (Version) chọn **Phiên bản mới** (New version) → **Triển khai** (Deploy). Link `/exec` giữ nguyên, không cần dán lại trên iPhone.
