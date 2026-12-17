@@ -76,7 +76,16 @@ Có thể sửa trực tiếp trong Sheet. Lần mở app sau sẽ thấy thay �
 - `node tests/e2e.js`: chạy cả app trên khung iPhone 13 (Playwright), nối với `Code.gs` giả lập; ảnh chụp ở `tests/shots/`.
 
 **Gợi ý cho Phiên 2:**
-- Ảnh: bản thử có sẵn hàm thu nhỏ ảnh (cạnh dài 900px, JPEG 0.72) → gửi base64 lên Apps Script → lưu vào thư mục Drive “Sổ việc – Ảnh” → thêm cột “Ảnh” ở cuối Sheet giữ link.
+- Ảnh: thu nhỏ trên máy (cạnh dài 900px, JPEG 0.72, hàm dưới đây lấy từ bản thử) → gửi base64 lên Apps Script → lưu vào thư mục Drive “Sổ việc – Ảnh” → thêm cột “Ảnh” ở cuối Sheet giữ link.
+  ```js
+  function shrink(file){
+   return new Promise((ok,no)=>{
+    const u=URL.createObjectURL(file),im=new Image();
+    im.onload=()=>{const k=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.72))};
+    im.onerror=()=>{URL.revokeObjectURL(u);no()};im.src=u;
+   });
+  }
+  ```
 - Mở không cần mạng: service worker chỉ lưu các file của app; không lưu lời gọi Apps Script.
 - Lưu trữ năm: chuyển việc đã xong của năm cũ sang trang `LuuTru_<năm>`; báo cáo năm cũ vẫn đọc được.
 
