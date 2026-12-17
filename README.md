@@ -43,13 +43,14 @@ Phiên 4 chỉ sửa giao diện (GitHub Pages), **không phải dán lại Apps
 
 1. Chờ khoảng 10 phút sau khi bản mới được đẩy lên.
 2. Trên iPhone: đóng hẳn app Sổ việc (vuốt lên trong màn hình đa nhiệm) rồi mở lại. Nếu vẫn thấy bản cũ thì đóng và mở lại thêm một lần.
-3. Trong **Cài đặt** thấy “Sổ việc 4.1” là xong.
+3. Trong **Cài đặt** thấy “Sổ việc 4.2” là xong.
 
 Có gì mới:
 - “Chị Hoa kho báo …”, “QA yêu cầu …”, “theo yêu cầu của phòng QA …”: người giao là bộ phận (Phòng Kho, Phòng QA).
 - “Thay ổ cắm phòng QA” (không có chữ giao/báo/nhờ): Phòng QA là khu vực, không phải người giao.
 - “tủ DB-03”, “tủ điện MSB1”: khu vực là tủ đó.
 - Người giao hay gặp: **Phó giám đốc Tuấn** (gõ “pgđ”, “sếp Tuấn”, “anh Tuấn”), **Trưởng ca**, **Phòng QA**. Khu vực hay gặp: **Xưởng ép** (cả khi chỉ gõ “máy ép”), **Kho bao bì**, **Trạm khí nén** (cả “trạm khí”, “máy nén khí”). Các tên này có sẵn thành nút chọn nhanh trong **Sửa chi tiết**.
+- Phần đầu màn hình Việc gọn hơn (tiêu đề một dòng, ô “Nên làm trước” nhỏ lại) để thấy được nhiều việc hơn.
 - Bấm ô tròn để đánh dấu xong thì app **hỏi lại** trước (bấm nhầm thì chọn **Chưa** hoặc chạm ra ngoài). Bấm ô tròn của việc đã xong thì hỏi có chuyển về chưa làm không.
 - Sửa việc đã xong: vào bộ lọc **Đã xong**, chạm vào nội dung việc để mở chi tiết. Sửa nội dung, **Ngày xong**… rồi bấm **Lưu**, hoặc bấm **Chuyển về chưa làm**.
 - Nếu trước đây bạn đã thêm từ khoá riêng “anh Tuấn → Phó giám đốc” thì từ khoá riêng vẫn được ưu tiên: sửa thành “Phó giám đốc Tuấn” hoặc xoá đi.

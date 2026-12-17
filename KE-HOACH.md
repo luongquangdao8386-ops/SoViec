@@ -77,6 +77,8 @@ Trang `TuKhoa` (Phiên 3): 3 cột **Từ khoá · Áp vào · Ghi thành**. “
   - Bấm ô tròn (hoặc nút “Đã xong” ở ô “Nên làm trước”) thì hiện hộp hỏi lại “Xác nhận đã xong việc này?” (`#cf`, `askDone`). Việc đã xong thì hỏi “Chuyển việc này về chưa làm?”. Chạm ra ngoài hoặc “Chưa” thì không đổi gì. Bấm “Đã xong” trong vòng 0,4 giây sau khi hộp hiện không được tính (chạm 2 lần liền tay).
   - Chi tiết việc đã xong: dải “Đã xong …” có nút **Chuyển về chưa làm** (lưu luôn, trạng thái Mới, xoá ngày xong), ô **Ngày xong** sửa được (không quá hôm nay). Nội dung và các mục khác sửa rồi bấm Lưu như việc chưa xong.
 
+- **Bản 4.2** (góp ý kèm ảnh chụp iPhone: phần đầu màn hình Việc chiếm chỗ quá to): thu gọn phần đầu, thấp đi khoảng 30%. Hai nút Tìm / Cài đặt lên ngang dòng lời chào để tiêu đề nằm một dòng (chữ 22px thay 32px). Ô “Nên làm trước” gọn lại: vòng tròn 56px thay 92px (chỉ còn “0/2 xong” hoặc dấu tích), tên việc tối đa 2 dòng, dòng hạn · khu vực 1 dòng, nút nhỏ hơn. Màu giữ nguyên.
+
 ### Phiên sau (khi có góp ý thật)
 - Câu bị nhận sai: thêm vào bộ câu mẫu ở bước 20 của `tests/e2e.js` (câu → kết quả đúng), rồi sửa `RULES` / `dueOf` / `giverOf` / `areaGuess` trong `app.js`. Lỗi riêng của một người hay một nơi thì hướng dẫn người dùng thêm **Từ khoá riêng** thay vì sửa code.
 

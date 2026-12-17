@@ -7,10 +7,11 @@
  * Phiên 4: sửa câu nhận sai theo góp ý dùng thật (bộ phận trước chữ báo/giao là người giao, “tủ DB-03” là khu vực,
  *          “phòng QA” không có chữ giao/báo là nơi làm việc), người giao / khu vực hay gặp có sẵn nút chọn nhanh.
  *          4.1: hỏi lại trước khi đánh dấu xong / chuyển về chưa làm; sửa ngày xong của việc đã xong.
+ *          4.2: phần đầu màn hình Việc gọn lại.
  */
 (() => {
 'use strict';
-const VER = '4.1';
+const VER = '4.2';
 const LS = { api: 'soviec.api', tok: 'soviec.token', cache: 'soviec.cache', out: 'soviec.outbox', sync: 'soviec.lastSync', arch: 'soviec.arch', pc: 'soviec.photoCache', kw: 'soviec.words' };
 
 /* ---------- tiện ích ---------- */
@@ -520,7 +521,7 @@ function heroHtml(g) {
   const doneToday = tasks.filter(t => t.done === TODAY).length;
   const need = g.qua.length + g.nay.length, tot = need + doneToday, p = tot ? doneToday / tot : 1, L = 2 * Math.PI * 36;
   const next = g.qua[0] || g.nay[0] || g.toi[0] || g.khong[0];
-  const ring = `<div class="ring"><svg viewBox="0 0 92 92"><circle class="t" cx="46" cy="46" r="36"/>${p > 0 ? `<circle class="v" cx="46" cy="46" r="36" stroke-dasharray="${(L * p).toFixed(1)} ${L.toFixed(1)}"/>` : ''}</svg><div>${tot ? `<b>${doneToday}/${tot}</b><span>xong<br>hôm nay</span>` : ic('check') + '<span class="sm">không có<br>việc gấp</span>'}</div></div>`;
+  const ring = `<div class="ring"><svg viewBox="0 0 92 92"><circle class="t" cx="46" cy="46" r="36"/>${p > 0 ? `<circle class="v" cx="46" cy="46" r="36" stroke-dasharray="${(L * p).toFixed(1)} ${L.toFixed(1)}"/>` : ''}</svg><div>${tot ? `<b>${doneToday}/${tot}</b><span>xong</span>` : ic('check')}</div></div>`;
   if (!tasks.length) return `<div class="hero">${ring}<div><span class="lbl">Sổ việc còn trống</span><p class="ttl">Ghi việc đầu tiên</p><p class="sub">Bấm nút + ở dưới, gõ một câu như khi ghi sổ.</p></div></div>`;
   if (!next) return `<div class="hero">${ring}<div><span class="lbl">Tuyệt vời</span><p class="ttl">Không còn việc nào tồn</p><p class="sub">Có việc mới thì bấm nút + bên dưới.</p></div></div>`;
   const why = next.due && next.due < TODAY ? 'Đã trễ hạn' : next.due === TODAY ? 'Đến hạn hôm nay' : 'Việc gần hạn nhất';
