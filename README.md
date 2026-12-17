@@ -37,6 +37,21 @@ Mỗi thay đổi được lưu ngay trên máy rồi gửi lên Sheet. Nếu đ
 
 Khi sửa `Code.gs` về sau: **Triển khai → Quản lý bài triển khai** (Manage deployments) → biểu tượng bút chì → Phiên bản: **Phiên bản mới** (New version) → **Triển khai**. Làm như vậy thì link `/exec` giữ nguyên.
 
+## Cập nhật lên Phiên 4
+
+Phiên 4 chỉ sửa giao diện (GitHub Pages), **không phải dán lại Apps Script**, không cần quyền mới.
+
+1. Chờ khoảng 10 phút sau khi bản mới được đẩy lên.
+2. Trên iPhone: đóng hẳn app Sổ việc (vuốt lên trong màn hình đa nhiệm) rồi mở lại. Nếu vẫn thấy bản cũ thì đóng và mở lại thêm một lần.
+3. Trong **Cài đặt** thấy “Sổ việc 4.0” là xong.
+
+Có gì mới:
+- “Chị Hoa kho báo …”, “QA yêu cầu …”, “theo yêu cầu của phòng QA …”: người giao là bộ phận (Phòng Kho, Phòng QA).
+- “Thay ổ cắm phòng QA” (không có chữ giao/báo/nhờ): Phòng QA là khu vực, không phải người giao.
+- “tủ DB-03”, “tủ điện MSB1”: khu vực là tủ đó.
+- Người giao hay gặp: **Phó giám đốc Tuấn** (gõ “pgđ”, “sếp Tuấn”, “anh Tuấn”), **Trưởng ca**, **Phòng QA**. Khu vực hay gặp: **Xưởng ép** (cả khi chỉ gõ “máy ép”), **Kho bao bì**, **Trạm khí nén** (cả “trạm khí”, “máy nén khí”). Các tên này có sẵn thành nút chọn nhanh trong **Sửa chi tiết**.
+- Nếu trước đây bạn đã thêm từ khoá riêng “anh Tuấn → Phó giám đốc” thì từ khoá riêng vẫn được ưu tiên: sửa thành “Phó giám đốc Tuấn” hoặc xoá đi.
+
 ## Cập nhật lên Phiên 3
 
 1. Mở Google Sheet “Sổ việc” → **Tiện ích mở rộng → Apps Script** (Extensions → Apps Script).
@@ -51,7 +66,7 @@ Nếu iPhone lên bản 3.0 trước khi làm bước 2–3: việc vẫn gửi 
 
 **Cài đặt → Từ khoá riêng**: ghi chữ hay xuất hiện trong câu, chọn điền vào **Loại việc**, **Người giao** hoặc **Khu vực**, rồi bấm **Thêm từ khoá**. Ví dụ:
 - “lò hơi” → Khu vực: Khu lò hơi
-- “anh Tuấn” → Người giao: Phó giám đốc
+- “anh Long” → Người giao: Trưởng ca
 - “PCCC” → Loại việc: Khác
 
 Từ khoá riêng được ưu tiên hơn cách app tự đoán. Ghi từ khoá không dấu thì câu có dấu hay không dấu đều khớp. Muốn sửa nhiều cùng lúc: mở trang **TuKhoa** trong Sheet (3 cột: Từ khoá · Áp vào · Ghi thành), lần mở app sau sẽ thấy.

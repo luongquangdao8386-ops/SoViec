@@ -369,7 +369,14 @@ const YEAR = +today.slice(0, 4);
       f: 'Thay bóng đèn hành lang tầng 2 cuối tuần', g: 'Kiểm tra tủ điện DB-02 xưởng 2 thứ 5 tuần sau', h: 'Bảo dưỡng máy phát điện cuối tháng',
       i: 'Nộp hồ sơ kiểm định thang máy ngày 28', j: 'Đi tuần thấy chập dây điện kho lạnh, xử lý ngay', k: 'Vệ sinh điều hòa văn phòng khi rảnh',
       l: 'pgđ yêu cầu lập dự toán cải tạo trạm bơm', m: 'Tháo giàn giáo sân sau ngày 5/1/2027', n: 'cn báo mất nước nhà ăn',
-      o: 'Gặp nhà thầu sửa mái tôn xưởng in', p: 'thay den kho mai gap quan doc giao', q: 'Kiểm tra bình phòng cháy chữa cháy'
+      o: 'Gặp nhà thầu sửa mái tôn xưởng in', p: 'thay den kho mai gap quan doc giao', q: 'Kiểm tra bình phòng cháy chữa cháy',
+      // Phiên 4: câu góp ý sau khi dùng thật, và người giao / khu vực hay gặp
+      r1: 'Thay CB tủ DB-03 xưởng 2', r2: 'Chị Hoa kho báo hỏng quạt', r3: 'Sửa máy ép số 4 trước thứ 2',
+      r4: 'thay cb tu db-03 xuong 2', r5: 'chi hoa kho bao hong quat', r6: 'sua may ep so 4 truoc thu 2',
+      s1: 'pgđ Tuấn nhắc thay đèn xưởng ép', s2: 'anh Tuấn giao kiểm tra rò khí trạm khí nén', s3: 'Trưởng ca báo kẹt băng tải kho bao bì',
+      s4: 'QA yêu cầu vệ sinh quạt hút', s5: 'Thay ổ cắm phòng QA', s6: 'Kiểm tra camera kho báo động',
+      s7: 'Chị Hoa kho báo cáo tồn vật tư', s8: 'Bảo dưỡng máy nén khí số 2 sang tuần', s9: 'Sửa tủ lạnh nhà ăn',
+      s10: 'Theo yêu cầu của phòng QA, kiểm tra đèn kho bao bì', s11: 'Tủ điện DB-02 cháy cầu chì'
     };
     const out = {};
     for (const k in S) { const p = SoViecTest.parse(S[k]); out[k] = { ...p, cat: SoViecTest.detect(S[k], p.area) }; }
@@ -389,12 +396,47 @@ const YEAR = +today.slice(0, 4);
   eq('i', { due: '2026-12-28', cat: 'giay' });
   eq('j', { by: 'Tự phát hiện', area: 'Kho lạnh', pri: 'gap', cat: 'dien' });
   eq('k', { pri: 'thap', area: 'Văn phòng', cat: 'hvac' });
-  eq('l', { by: 'Phó giám đốc', area: 'Trạm bơm' });
+  eq('l', { by: 'Phó giám đốc Tuấn', area: 'Trạm bơm' });
   eq('m', { due: '2027-01-05', area: 'Sân' });
   eq('n', { due: undefined, cat: 'nuoc', area: 'Nhà ăn' });           // “cn” (công nhân) không thành chủ nhật
   eq('o', { due: undefined, area: 'Xưởng in' });                      // “mái” không thành “mai”
   eq('p', { due: '2026-12-18', pri: 'gap', by: 'Quản đốc xưởng', cat: 'den' });   // gõ không dấu vẫn hiểu
   eq('q', { area: undefined });                                      // “phòng cháy” không phải khu vực
+  // Phiên 4
+  eq('r1', { cat: 'dien', area: 'Tủ DB-03' });
+  eq('r2', { by: 'Phòng Kho', cat: 'hvac', area: undefined });       // “kho” là bộ phận của chị Hoa, không phải khu vực
+  eq('r3', { due: '2026-12-21', cat: 'may', area: 'Xưởng ép' });     // trước thứ 2 = thứ 2 tuần sau (hôm nay thứ 5)
+  eq('r4', { cat: 'dien' }); eq('r5', { by: 'Phòng Kho', cat: 'hvac' }); eq('r6', { due: '2026-12-21', cat: 'may' });
+  eq('s1', { by: 'Phó giám đốc Tuấn', area: 'Xưởng ép', cat: 'den' });
+  eq('s2', { by: 'Phó giám đốc Tuấn', area: 'Trạm khí nén', cat: 'khi' });
+  eq('s3', { by: 'Trưởng ca', area: 'Kho bao bì', cat: 'may' });
+  eq('s4', { by: 'Phòng QA', cat: 'hvac' });
+  eq('s5', { by: undefined, area: 'Phòng QA', cat: 'dien' });       // không có chữ giao/báo/nhờ: phòng QA là nơi làm việc
+  eq('s6', { by: undefined, area: 'Kho' });                         // “báo động” không phải “báo”
+  eq('s7', { by: 'Phòng Kho', cat: 'giay' });
+  eq('s8', { due: '2026-12-21', area: 'Trạm khí nén', cat: 'khi' });
+  eq('s9', { area: 'Nhà ăn', cat: 'hvac' });                         // “tủ lạnh” không phải tủ điện
+  eq('s10', { by: 'Phòng QA', area: 'Kho bao bì', cat: 'den' });
+  eq('s11', { area: 'Tủ điện DB-02', cat: 'dien' });
+
+  // 24. (Phiên 4) nút chọn nhanh có sẵn người giao / khu vực hay gặp; câu góp ý ghi đúng
+  await addTask('Chị Hoa kho báo hỏng quạt', {
+    check: async () => {
+      const s = await page.textContent('#sum'); console.log('sum P4:', s);
+      assert(/Phòng Kho/.test(s) && /Điều hoà/.test(s));
+      await page.click('#more');
+      const by = await page.$$eval('[data-fill=by]', l => l.map(b => b.dataset.v)), ar = await page.$$eval('[data-fill=area]', l => l.map(b => b.dataset.v));
+      console.log('chips:', JSON.stringify({ by, ar }));
+      for (const v of ['Phó giám đốc Tuấn', 'Trưởng ca', 'Phòng QA']) assert(by.includes(v), 'chip ' + v);
+      for (const v of ['Xưởng ép', 'Kho bao bì', 'Trạm khí nén']) assert(ar.includes(v), 'chip ' + v);
+      await page.click('[data-fill=area][data-v="Kho bao bì"]');
+      await page.$eval('#f-area', el => el.scrollIntoView({ block: 'center' }));
+      await shot('24-nut-hay-gap');
+    }
+  });
+  await sleep(1200);
+  const rp4 = rows().find(r => /Chị Hoa kho báo/.test(r[1]));
+  assert.deepStrictEqual([rp4[2], rp4[3], rp4[4]], ['Phòng Kho', 'Kho bao bì', 'Điều hoà, thông gió']);
 
   // 21. từ khoá riêng: thêm trong Cài đặt → trang TuKhoa → dùng khi ghi việc
   await page.click('#gbtn'); await page.waitForSelector('#st-kw');

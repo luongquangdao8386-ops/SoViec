@@ -61,6 +61,19 @@ Trang `TuKhoa` (Phiên 3): 3 cột **Từ khoá · Áp vào · Ghi thành**. “
 - **Xuất Excel** báo cáo tuần và tháng (3 trang: Tóm tắt, Việc đã xong, Việc còn tồn), tạo ngay trên máy, iPhone mở bảng Chia sẻ.
 - Báo cáo trong app giữ nguyên (chưa có góp ý cụ thể).
 
+### Phiên 4: Sửa theo góp ý dùng thật (đã xong 17/12/2026, bản 4.0)
+- Góp ý sau khi Phiên 3 chạy thật trên iPhone (ngày bắt đầu dùng chưa ghi trong mẫu góp ý). Chỉ sửa `app.js`, **không sửa `Code.gs`** (không phải dán lại Apps Script).
+- Câu bị nhận sai (đã thêm vào bộ câu mẫu bước 20, mã `r1`–`r6`):
+  - “Thay CB tủ DB-03 xưởng 2” → Loại việc Điện. Chạy lại trên bản sạch thì 3.0 đã ra Điện; vẫn thêm vào bộ câu mẫu, và “tủ” + mã tủ (DB-03, MSB1, ATS…) giờ thành khu vực “Tủ DB-03”, nên loại việc xét phần còn lại của câu.
+  - “Chị Hoa kho báo hỏng quạt” → Người giao Phòng Kho (bản 3.0 ra “Chị Hoa Kho”). Bộ phận đứng ngay trước chữ giao/báo/nhờ/yêu cầu… là người giao (`DEPT`, `DRX`): kho, QA, QC, kế toán, hành chính, nhân sự, sản xuất, kỹ thuật, kế hoạch, mua hàng. “theo yêu cầu (của) QA” cũng vậy. “báo cáo”, “báo giá”, “báo cháy”, “báo động”, “báo cho” không tính là “báo”.
+  - “Sửa máy ép số 4 trước thứ 2” → Hạn thứ 2 tuần sau. Bản 3.0 trên máy thử đã ra đúng 21/12; vẫn thêm vào bộ câu mẫu, nhận thêm “thứ2” (viết liền) và “sang tuần”.
+- Người giao, khu vực hay gặp (người dùng ghi đúng tên muốn hiện): hằng số `FAV` trong `app.js`.
+  - Người giao: **Phó giám đốc Tuấn** (thay “Phó giám đốc”: pgđ, phó giám đốc, sếp Tuấn, anh Tuấn), **Trưởng ca** (trưởng ca, ca trưởng, trưởng kíp), **Phòng QA** (theo quy tắc bộ phận ở trên).
+  - Khu vực (`AALIAS`): **Xưởng ép**, **Kho bao bì**, **Trạm khí nén** (cả “trạm khí”, “trạm máy nén”). Không thấy khu vực nào khác thì đoán theo thiết bị (`AHINT`): “máy ép” → Xưởng ép, “máy nén khí / máy sấy khí / bình chứa khí” → Trạm khí nén.
+  - Hiện sẵn thành nút chọn nhanh ở Người giao / Khu vực khi ghi việc và trong Từ khoá riêng (`favs()`).
+- Người giao dạng “Phòng …” (trong danh sách sẵn hoặc đã ghi trước đây) chỉ được lấy khi có chữ giao/báo/nhờ… đi kèm; không có thì là khu vực (“Thay ổ cắm phòng QA” → Khu vực Phòng QA). Bản 3.0 lấy luôn làm người giao và bỏ khu vực.
+- Báo cáo, Xuất Excel, Từ khoá riêng: giữ nguyên (mẫu góp ý để trống). Không có lỗi khác được báo.
+
 ### Phiên sau (khi có góp ý thật)
 - Câu bị nhận sai: thêm vào bộ câu mẫu ở bước 20 của `tests/e2e.js` (câu → kết quả đúng), rồi sửa `RULES` / `dueOf` / `giverOf` / `areaGuess` trong `app.js`. Lỗi riêng của một người hay một nơi thì hướng dẫn người dùng thêm **Từ khoá riêng** thay vì sửa code.
 
@@ -75,6 +88,7 @@ Trang `TuKhoa` (Phiên 3): 3 cột **Từ khoá · Áp vào · Ghi thành**. “
 **Gọi Apps Script:** `fetch` POST tới link `/exec`, `Content-Type: text/plain`, thân là JSON `{action, token, ...}`.
 - Không cần token: `status` (trả `hasPin`), `setPin`, `login` (trả `token`).
 - Cần token: `list` (trả thêm `archives`: các năm đã có trang lưu trữ; Phiên 3 thêm `words`), `save` (`task`), `delete` (`id`), `changePin` (`old`, `pin`), `logout`.
+- Phiên 4 không đổi `Code.gs` (`status` vẫn trả `version: 3`).
 - Phiên 3: `saveWords` (`words`: cả danh sách `{k, f: 'cat'|'by'|'area', v}`, với `cat` thì `v` là mã loại việc) → ghi đè trang `TuKhoa`, trả lại danh sách đã làm sạch. `status` trả `version: 3`.
 - Phiên 2: `addPhoto` (`id` việc, `pid` mã ảnh do app tạo, `data` data URL JPEG; gửi lại cùng `pid` trong 6 giờ không tạo trùng), `delPhoto` (`id`, `file`), `photo` (`files`: tối đa 6 mã file → `data` {mã: data URL}; chỉ đọc file trong thư mục ảnh), `archive` (`year`: chuyển việc xong có năm xong ≤ `year`), `listArchive` (`year`).
 - `save` không sửa cột Ảnh của dòng đã có (chỉ `addPhoto`/`delPhoto` sửa). Dòng mới (ví dụ hoàn tác xoá) thì ghi lại `task.photos`.
@@ -85,6 +99,7 @@ Trang `TuKhoa` (Phiên 3): 3 cột **Từ khoá · Áp vào · Ghi thành**. “
 - IndexedDB `soviec`, kho `kv`: `p:<mã>` ảnh chưa gửi, `c:<mã file Drive>` ảnh đã tải, `a:<năm>` việc lưu trữ năm đó.
 - Hàng đợi có thêm `{op:'photo', id:<mã ảnh>, tid:<mã việc>}` và `{op:'unphoto', id:'u'+file, tid, file}`. Khi gửi: việc (save/del) đi trước, ảnh đi sau.
 - Phiên 3: `{op:'words', id:'~words', words}` (cả danh sách), gửi sau cùng để Code.gs cũ chưa có `saveWords` không chặn việc và ảnh. Khi `list` trả `words` mà hàng đợi không còn `words` thì lấy bản trong Sheet.
+- Phiên 4: `giverOf` xét theo thứ tự: từ khoá riêng → bộ phận trước chữ giao/báo (`DRX`) → “anh/chị Tên giao” (chữ thứ hai là bộ phận thì lấy bộ phận) → `GALIAS` và người giao đã ghi (bỏ qua dạng “Phòng …”) → “phòng X giao”. Khu vực: từ khoá riêng → khu vực đã ghi + `AALIAS` (khớp dài nhất) → `areaGuess` → `AHINT`.
 - Hiểu câu gõ (Phiên 3): `matcher(text)` có `has` (từ khoá của app: luôn so có dấu, trừ khi cả câu không dấu) và `loose` (chữ người dùng ghi: từ khoá không dấu thì so bỏ dấu). `detect(t, area)` = loại việc; `parse(text)` = `{due, pri, by, area}` qua `dueOf`, `giverOf`, `areaGuess`. Thứ tự ưu tiên: từ khoá riêng → từ khoá của app / giá trị đã ghi trước đây → đoán.
 - `window.SoViecTest = {parse, detect, today}` chỉ để bài chạy thử gọi phần hiểu câu với ngày giả định.
 - Xuất Excel: `workbook()` tự gói file .xlsx (zip không nén + CRC32, chữ ghi thẳng trong ô, ngày là ngày thật định dạng dd/mm/yyyy). `exportXlsx()` dùng `navigator.share` có file (iPhone), không được thì tải về.
@@ -104,6 +119,7 @@ Trang `TuKhoa` (Phiên 3): 3 cột **Từ khoá · Áp vào · Ghi thành**. “
 - `node tests/gas-unit.js`: kiểm tra `Code.gs` trên Sheet giả lập.
 - `node tests/e2e.js`: chạy cả app trên khung iPhone 13 (Playwright), nối với `Code.gs` giả lập (có Drive giả lập); ảnh chụp ở `tests/shots/`. Có bước tắt hẳn mạng rồi tải lại trang để thử `sw.js`.
   Phiên 3 thêm: bộ câu mẫu (bước 20), từ khoá riêng (21), xuất Excel rồi đọc lại bằng `openpyxl` của Python (22), app 3.0 chạy với `Code.gs` Phiên 2 lấy từ git (23).
+  Phiên 4 thêm: câu góp ý và người giao / khu vực hay gặp vào bộ câu mẫu (bước 20, mã `r…`, `s…`), nút chọn nhanh hay gặp rồi ghi lên Sheet (24, ảnh `24-nut-hay-gap.png`).
 
 **Ghi chú gốc cho Phiên 2 (đã làm):**
 - Ảnh: thu nhỏ trên máy (cạnh dài 900px, JPEG 0.72, hàm dưới đây lấy từ bản thử) → gửi base64 lên Apps Script → lưu vào thư mục Drive “Sổ việc – Ảnh” → thêm cột “Ảnh” ở cuối Sheet giữ link.

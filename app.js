@@ -1,13 +1,15 @@
-/* Sổ việc – app.js (Phiên 3)
+/* Sổ việc – app.js (Phiên 4)
  * Giao diện ghi việc + báo cáo, lưu vào Google Sheet qua Apps Script.
  * Mỗi thay đổi lưu ngay trên máy, rồi gửi lên Sheet (hết mạng thì giữ lại, có mạng tự gửi).
  * Phiên 2: ảnh hiện trường (Google Drive), mở app không cần mạng (sw.js), lưu trữ cuối năm.
  * Phiên 3: nhận câu gõ chính xác hơn (so khớp có dấu, đoán khu vực, người giao), từ khoá riêng (trang TuKhoa),
  *          xuất báo cáo ra Excel (.xlsx tạo ngay trên máy).
+ * Phiên 4: sửa câu nhận sai theo góp ý dùng thật (bộ phận trước chữ báo/giao là người giao, “tủ DB-03” là khu vực,
+ *          “phòng QA” không có chữ giao/báo là nơi làm việc), người giao / khu vực hay gặp có sẵn nút chọn nhanh.
  */
 (() => {
 'use strict';
-const VER = '3.0';
+const VER = '4.0';
 const LS = { api: 'soviec.api', tok: 'soviec.token', cache: 'soviec.cache', out: 'soviec.outbox', sync: 'soviec.lastSync', arch: 'soviec.arch', pc: 'soviec.photoCache', kw: 'soviec.words' };
 
 /* ---------- tiện ích ---------- */
@@ -162,7 +164,14 @@ const DUE = [['nay', 'Hôm nay', 0], ['mai', 'Ngày mai', 1], ['ba', '3 ngày', 
 const BLANK = { id: '', t: '', by: '', area: '', cat: '', due: '', pri: 'thuong', st: 'moi', wait: '', waitSince: '', created: '', done: '', notes: [], photos: [] };
 const MAX_PHOTOS = 12;
 const fileOk = x => /^[\w-]{20,80}$/.test(String(x || ''));
-const GIVERS = ['Giám đốc', 'Quản đốc xưởng', 'Phòng Kho', 'Phòng Hành chính', 'Phòng Kế toán', 'Phòng Sản xuất', 'Tự phát hiện'];
+const GIVERS = ['Giám đốc', 'Phó giám đốc Tuấn', 'Quản đốc xưởng', 'Trưởng ca', 'Phòng QA', 'Phòng Kho', 'Phòng Hành chính', 'Phòng Kế toán', 'Phòng Sản xuất', 'Tự phát hiện'];
+// Phiên 4: người giao và khu vực bạn hay gặp (hiện sẵn thành nút chọn nhanh, app nhận ra trong câu gõ)
+const FAV = { by: ['Phó giám đốc Tuấn', 'Trưởng ca', 'Phòng QA'], area: ['Xưởng ép', 'Kho bao bì', 'Trạm khí nén'] };
+const AALIAS = [
+  ['Xưởng ép', 'xưởng ép|phân xưởng ép'], ['Kho bao bì', 'kho bao bì'], ['Trạm khí nén', 'trạm khí nén|trạm khí|trạm nén khí|trạm máy nén|trạm máy nén khí']
+].map(([v, s]) => [v, s.split('|')]);
+// không thấy khu vực nào khác thì đoán theo thiết bị: máy ép nằm ở Xưởng ép, máy nén khí ở Trạm khí nén
+const AHINT = [['Xưởng ép', ['máy ép']], ['Trạm khí nén', ['máy nén khí', 'máy sấy khí', 'bình chứa khí']]];
 
 /** Chuẩn hoá một việc (từ máy, từ Sheet) để mọi chỗ khác không phải đoán */
 function clean(t) {
@@ -354,9 +363,9 @@ function dueOf(m) {
   if ((r = f(' (\\d{1,2}) tháng (\\d{1,2}) ')) && (v = ahead(+r[2], +r[1]))) return v;
   if ((r = f(' (\\d{1,2}) (?:ngày|hôm) ')) && +r[1] <= 90) return add(TODAY, +r[1]);
   if ((r = f(' ngày (\\d{1,2}) '))) { v = day(Y, M, +r[1]); if (!v || v < TODAY) v = day(M === 12 ? Y + 1 : Y, M % 12 + 1, +r[1]); if (v) return v; }
-  const nxt = has('tuần sau') || has('tuần tới');
+  const nxt = has('tuần sau') || has('tuần tới') || has('sang tuần');
   let w = -1;
-  if ((r = f(' thứ (2|3|4|5|6|7|hai|ba|tư|năm|sáu|bảy) ')) || (r = f(' t([2-7]) '))) w = WDN[norm(r[1])];
+  if ((r = f(' thứ ?(2|3|4|5|6|7|hai|ba|tư|năm|sáu|bảy) ')) || (r = f(' t([2-7]) '))) w = WDN[norm(r[1])];
   else if (has('chủ nhật') || f(' (?:thứ|trước|vào|hạn|đến|sáng|chiều|tối) cn ')) w = 0;
   if (w >= 0) { v = nextWd(w); if (nxt && v < nextWd(1)) v = add(v, 7); return v; }
   if (has('cuối tuần sau') || has('cuối tuần tới')) return add(nextWd(6, true), 7);
@@ -371,22 +380,34 @@ function dueOf(m) {
 const PRI_LOW = 'không gấp|không cần gấp|khi rảnh|lúc rảnh|khi nào rảnh|lúc nào rảnh|không vội|từ từ|khi có thời gian'.split('|');
 const PRI_HIGH = 'gấp|khẩn|khẩn cấp|cấp bách|hoả tốc|ngay lập tức|làm ngay|sửa ngay|xử lý ngay|ngay hôm nay|càng sớm càng tốt|ưu tiên'.split('|');
 const GALIAS = [
-  ['Giám đốc', 'giám đốc|sếp|gđ|ban giám đốc|bgđ'], ['Phó giám đốc', 'phó giám đốc|pgđ|phó gđ'],
-  ['Quản đốc xưởng', 'quản đốc|qđ'], ['Tự phát hiện', 'tự phát hiện|tự kiểm tra|đi kiểm tra thấy|đi tuần thấy'], ['Phòng Kho', 'thủ kho']
+  ['Giám đốc', 'giám đốc|sếp|gđ|ban giám đốc|bgđ'], ['Phó giám đốc Tuấn', 'phó giám đốc|pgđ|phó gđ|sếp tuấn|anh tuấn|a tuấn'],
+  ['Quản đốc xưởng', 'quản đốc|qđ'], ['Trưởng ca', 'trưởng ca|ca trưởng|trưởng kíp'], ['Tự phát hiện', 'tự phát hiện|tự kiểm tra|đi kiểm tra thấy|đi tuần thấy'], ['Phòng Kho', 'thủ kho']
 ].map(([v, s]) => [v, s.split('|')]);
 const HON = { a: 'Anh', anh: 'Anh', c: 'Chị', 'chị': 'Chị', 'chú': 'Chú', 'cô': 'Cô', 'bác': 'Bác', em: 'Em', 'ông': 'Ông', 'bà': 'Bà' };
 const VERB = '(?:giao|bảo|nhờ|yêu cầu|báo|nhắc|dặn|kêu|đề nghị)';
+// Phiên 4: bộ phận đứng ngay trước chữ giao/báo/nhờ… là người giao (“chị Hoa kho báo” → Phòng Kho, “QA yêu cầu” → Phòng QA)
+const DEPT = { kho: 'Phòng Kho', qa: 'Phòng QA', qc: 'Phòng QC', 'kế toán': 'Phòng Kế toán', 'hành chính': 'Phòng Hành chính', 'nhân sự': 'Phòng Nhân sự', 'sản xuất': 'Phòng Sản xuất', 'kỹ thuật': 'Phòng Kỹ thuật', 'kế hoạch': 'Phòng Kế hoạch', 'mua hàng': 'Phòng Mua hàng' };
+const DEPTN = Object.fromEntries(Object.entries(DEPT).map(([k, v]) => [norm(k), v]));
+const DVERB = '(?:giao|nhờ|yêu cầu|báo|nhắc|dặn|kêu|đề nghị|phản ánh|gọi)(?! (?:cáo|giá|cháy|động|cho) )';
+const DRX = ' (?:phòng |bên |tổ |bộ phận )?(' + Object.keys(DEPT).join('|') + ') ' + DVERB + ' | theo (?:yêu cầu|đề nghị|ý kiến) (?:của )?(?:phòng |bên |tổ )?(' + Object.keys(DEPT).join('|') + ') ';
+const isDept = g => /^(phòng|tổ|bộ phận|ban|bên) /.test(canon(g));
 const NOTNAME = /^(ấy|ta|kia|này|mình|em|ơi|giao|bảo|nhờ|báo|vừa|mới|đã|có|cũng|lại)$/;
 const capW = s => s.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 function giverOf(m, text) {
   const own = best(m, kwList('by')); if (own) return own;
   const t = ' ' + String(text || '').normalize('NFC').replace(/[^\p{L}\p{N}\-]+/gu, ' ') + ' ';
-  const known = nm => recent('by', 50).concat(GIVERS).find(x => canon(x) === canon(nm)) || nm;
+  const alias = nm => { const c = canon(nm); for (const [v, keys] of GALIAS) if (keys.some(k => canon(k) === c)) return v; return ''; };
+  const known = nm => recent('by', 50).concat(GIVERS).find(x => canon(x) === canon(nm)) || alias(nm) || nm;
+  const x = m.plain ? m.s : m.d;
+  let d = x.match(new RegExp(m.plain ? norm(DRX) : DRX, 'u'));
+  if (d) return known(DEPTN[norm(d[1] || d[2])]);
   // “anh Hùng giao”, “chị Lan nhờ”: tên người đứng ngay trước chữ giao/nhờ/bảo… là chắc nhất
   let r = t.match(new RegExp(' (anh|chị|chú|cô|bác|em|ông|bà|a|c) (\\p{L}+)(?: (\\p{L}+))? ' + VERB + ' ', 'iu'));
+  if (r && r[3] && DEPTN[norm(r[3])]) return known(DEPTN[norm(r[3])]);   // “chị Hoa kho báo cáo…”: kho là bộ phận, không phải tên
   if (r && !NOTNAME.test(canon(r[2])) && !(r[3] && NOTNAME.test(canon(r[3])))) return known(HON[canon(r[1])] + ' ' + capW([r[2], r[3]].filter(Boolean).join(' ')));
   const L = [...GALIAS];
   for (const g of [...new Set([...recent('by', 30), ...GIVERS])]) {
+    if (isDept(g)) continue;   // “thay đèn phòng QA”: phòng QA là khu vực; người giao chỉ khi có chữ giao/báo/nhờ… đi kèm
     const p = canon(g).split(/\s+/), keys = [g];
     if (p.length >= 3) keys.push(p.slice(0, 2).join(' '));
     L.push([g, keys.filter(k => keyOf(k).n >= 5)]);
@@ -397,15 +418,18 @@ function giverOf(m, text) {
   return '';
 }
 /* khu vực: từ khoá riêng → khu vực đã ghi trước đây → đoán từ chữ “kho …”, “xưởng …”, “phòng …” */
-const HEADS = ['tủ điện', 'phân xưởng', 'xưởng', 'kho', 'khu vực', 'khu', 'phòng', 'văn phòng', 'tầng', 'nhà ăn', 'nhà xe', 'nhà kho', 'nhà vệ sinh', 'nhà bảo vệ', 'nhà máy', 'căng tin', 'canteen', 'dây chuyền', 'chuyền', 'line', 'trạm', 'sảnh', 'hành lang', 'cầu thang', 'bãi xe', 'cổng', 'sân', 'lò hơi', 'tòa nhà', 'tháp nước'].map(h => canon(h).split(' ')).sort((a, b) => b.length - a.length);
+const HEADS = ['tủ điện', 'tủ', 'phân xưởng', 'xưởng', 'kho', 'khu vực', 'khu', 'phòng', 'văn phòng', 'tầng', 'nhà ăn', 'nhà xe', 'nhà kho', 'nhà vệ sinh', 'nhà bảo vệ', 'nhà máy', 'căng tin', 'canteen', 'dây chuyền', 'chuyền', 'line', 'trạm', 'sảnh', 'hành lang', 'cầu thang', 'bãi xe', 'cổng', 'sân', 'lò hơi', 'tòa nhà', 'tháp nước'].map(h => canon(h).split(' ')).sort((a, b) => b.length - a.length);
 const NEEDMORE = new Set(['khu', 'khu vực', 'phòng', 'tầng', 'chuyền', 'dây chuyền', 'line', 'trạm', 'tủ điện', 'phân xưởng']);
+const PANEL = /^(?:[a-z]{1,5}-?\d[\w-]*|msb|mdb|smdb|db|dp|ats|mcc|acb|ups)$/;   // mã tủ: DB-03, MSB1, ATS…
+const isPanel = w => PANEL.test(norm(w || '')) && !/^t[2-7]$/.test(norm(w || ''));
 const NOTAREA = { 'phòng': /^(chay|chong|ngua|khi|ho|truong|thi)$/ };   // “phòng cháy”, “phòng ngừa” không phải khu vực
 const STOPW = new Set(('mai hôm ngày nay thứ tuần cuối đầu sáng chiều tối trưa gấp khẩn giao bảo nhờ báo yêu đề nhắc dặn trước sau bị đang cần kêu hỏng hư không chưa và với để cho do vì lúc khi rồi nữa đã thì là có ở tại của quản giám sếp phó anh chị chú cô bác ông bà em phải nên ngay lắm quá hết xong rất bên sửa thay kiểm lắp làm gặp lấy mua đo vệ thì hoặc hay mà nhưng còn t2 t3 t4 t5 t6 t7 cn gđ qđ pgđ ưu').split(' '));
 const STOPN = new Set([...STOPW].map(norm).filter(w => !['phong', 'kho', 'khu', 'tang', 'nha'].includes(w)));
 function areaGuess(text, by, plain) {
   // câu không dấu: so với chữ đầu và chữ dừng đã bỏ dấu
   const H = plain ? HEADS.map(p => p.map(norm)) : HEADS, SW = plain ? STOPN : STOPW, byN = norm(by);
-  const at = (C, j) => H.findIndex(p => p.every((x, q) => C[j + q] === x));
+  // “tủ” chỉ là khu vực khi có mã tủ đi sau (“tủ DB-03”), không phải “tủ lạnh”, “tủ hồ sơ”
+  const at = (C, j) => { const k = H.findIndex(p => p.every((x, q) => C[j + q] === x)); return k >= 0 && HEADS[k].join(' ') === 'tủ' && !isPanel(C[j + 1]) ? -1 : k; };
   for (const seg of String(text || '').normalize('NFC').split(/[,.;:!?\n()]+/)) {
     const W = seg.trim().split(/\s+/).filter(Boolean), C = W.map(w => canon(w).replace(/[^\p{L}\p{N}\-]/gu, ''));
     for (let i = 0; i < W.length; i++) {
@@ -413,7 +437,8 @@ function areaGuess(text, by, plain) {
       const h = HEADS[hi], hk = h.join(' '), nx = C[i + h.length] || '';
       if (NOTAREA[hk] && NOTAREA[hk].test(norm(nx))) continue;
       let j = i + h.length;
-      while (j < W.length && j - i < h.length + 4 && C[j] && !SW.has(C[j]) && !/\//.test(C[j]) && (norm(C[j]) === 'tang' || at(C, j) < 0)) j++;
+      if ((hk === 'tủ' || hk === 'tủ điện') && isPanel(C[j])) j++;   // “tủ điện DB-02 cháy” → Tủ điện DB-02
+      else while (j < W.length && j - i < h.length + 4 && C[j] && !SW.has(C[j]) && !/\//.test(C[j]) && (norm(C[j]) === 'tang' || at(C, j) < 0)) j++;
       if (j === i + h.length && NEEDMORE.has(hk)) continue;
       const a = cap(W.slice(i, j).join(' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''));
       if (byN && (norm(a) === byN || byN.endsWith(norm(a)))) continue;
@@ -429,8 +454,9 @@ function parse(text) {
   else if (PRI_HIGH.some(m.has)) r.pri = 'gap';
   const by = giverOf(m, text); if (by) r.by = by;
   let ar = best(m, kwList('area'));
-  if (!ar) { let len = 0; for (const a of recent('area', 50)) { const n = keyOf(a).n; if (n >= 4 && n > len && m.has(a)) { ar = a; len = n; } } }
+  if (!ar) { let len = 0; for (const [a, keys] of [...recent('area', 50).map(a => [a, [a]]), ...AALIAS]) for (const k of keys) { const n = keyOf(k).n; if (n >= 4 && n > len && m.has(k)) { ar = a; len = n; } } }
   if (!ar) { const g = areaGuess(text, by, m.plain); if (g) ar = recent('area', 200).find(x => norm(x) === norm(g)) || g; }
+  if (!ar) for (const [a, keys] of AHINT) if (keys.some(m.has)) { ar = recent('area', 200).find(x => norm(x) === norm(a)) || a; break; }
   if (ar) r.area = ar;
   return r;
 }
@@ -986,6 +1012,8 @@ function recent(f, n) {
   const m = {}; for (const t of tasks) if (t[f]) m[t[f]] = (m[t[f]] || 0) + 1;
   return Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n || 6).map(([k]) => k);
 }
+// nút chọn nhanh: hay dùng gần đây, thêm người giao / khu vực hay gặp (FAV) chưa có trong đó
+const favs = f => { const r = recent(f); for (const v of FAV[f] || []) if (!r.some(x => canon(x) === canon(v))) r.push(v); return r; };
 const chip = (g, k, l) => `<button type="button" class="chip" data-g="${g}" data-k="${k}" aria-pressed="false">${l}</button>`;
 const notesHtml = () => ed.notes.map(n => `<li>${esc(n.x)}${n.at ? '<small>' + esc(at2(n.at)) + '</small>' : ''}</li>`).join('');
 const DEF = { due: () => add(TODAY, 3), pri: () => 'thuong', by: () => '', area: () => '' };
@@ -1006,7 +1034,7 @@ function closeSheet() {
 }
 function drawSheet() {
   const e = ed, nw = !!e._new;
-  const rc = f => recent(f).map(v => `<button type="button" class="chip s" data-fill="${f}" data-v="${esc(v)}">${esc(v)}</button>`).join('');
+  const rc = f => favs(f).map(v => `<button type="button" class="chip s" data-fill="${f}" data-v="${esc(v)}">${esc(v)}</button>`).join('');
   $('#sh-h').textContent = nw ? 'Ghi việc mới' : 'Chi tiết việc';
   $('#sh-b').innerHTML = `
  <textarea id="f-t" rows="${nw ? 3 : 2}" placeholder="Việc gì cần làm?" aria-label="Nội dung việc">${esc(e.t)}</textarea>
@@ -1168,7 +1196,7 @@ function kwHtml() {
   const L = kws.map((x, i) => `<li><span class="kwt"><b>${esc(x.k)}</b> → ${KWF[x.f]}: ${esc(x.f === 'cat' ? CAT[x.v].n : x.v)}</span><button type="button" class="kx" data-kwdel="${i}" aria-label="Xoá từ khoá ${esc(x.k)}">${ic('x')}</button></li>`).join('');
   return `<section class="sg" id="st-kw"><h3>Từ khoá riêng</h3>
    <p>Dạy app hiểu cách bạn hay ghi. Câu có từ khoá thì app tự điền loại việc, người giao hoặc khu vực theo ý bạn.</p>
-   ${L ? '<ul class="kwl">' + L + '</ul>' : '<p class="kwe">Chưa có từ khoá nào. Ví dụ: “lò hơi” → Khu vực: Khu lò hơi · “anh Tuấn” → Người giao: Phó giám đốc · “PCCC” → Loại việc: Khác.</p>'}
+   ${L ? '<ul class="kwl">' + L + '</ul>' : '<p class="kwe">Chưa có từ khoá nào. Ví dụ: “lò hơi” → Khu vực: Khu lò hơi · “anh Long” → Người giao: Trưởng ca · “PCCC” → Loại việc: Khác.</p>'}
    <label class="lb" for="kw-k">Khi câu có chữ</label>
    <input id="kw-k" type="text" placeholder="VD: lò hơi" autocomplete="off" maxlength="60" value="${esc(kwDraft.k)}">
    <span class="lb">thì điền</span>
@@ -1181,7 +1209,7 @@ function kwHtml() {
 function kwVal() {
   if (kwDraft.f === 'cat') return `<div class="chips mt8" role="group" aria-label="Loại việc">${Object.keys(CAT).map(k => `<button type="button" class="chip c" data-kwc="${k}" aria-pressed="${kwDraft.cat === k}">${tile(k, 'xs')}${CAT[k].n}</button>`).join('')}</div>`;
   const ph = kwDraft.f === 'by' ? 'Người giao là, VD: Phó giám đốc' : 'Khu vực là, VD: Khu lò hơi';
-  const rc = recent(kwDraft.f, 6).map(v => `<button type="button" class="chip s" data-kwv="${esc(v)}">${esc(v)}</button>`).join('');
+  const rc = favs(kwDraft.f).map(v => `<button type="button" class="chip s" data-kwv="${esc(v)}">${esc(v)}</button>`).join('');
   return `<input id="kw-v" class="mt8" type="text" placeholder="${ph}" aria-label="${ph}" autocomplete="off" maxlength="200" value="${esc(kwDraft.v)}">${rc ? '<div class="chips mt8">' + rc + '</div>' : ''}`;
 }
 function kwRedraw() { const s = $('#st-kw'); if (s) s.outerHTML = kwHtml(); }
